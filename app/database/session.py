@@ -1,23 +1,12 @@
-
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.core.config import settings
+from app.core.config import DATABASE_URL
 
-# 1. Create database engine
-engine = create_engine(
-    settings.DATABASE_URL,
-    pool_pre_ping=True
-)
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
-# 2. Create session factory
-SessionLocal = sessionmaker(
-    bind=engine,
-    autoflush=False,
-    autocommit=False
-)
 
-# 3. Dependency for FastAPI
 def get_db():
     db = SessionLocal()
     try:
