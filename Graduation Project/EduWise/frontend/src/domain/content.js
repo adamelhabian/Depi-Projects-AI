@@ -1,5 +1,5 @@
 import { examBank } from '../data/mockData.js';
-import { can, requireRule, calendarDate, resolveActor } from './workspace.js';
+import { alertDeliveryRank, can, requireRule, calendarDate, resolveActor, validAlertDelivery } from './workspace.js';
 
 export function buildQuestions(state, input) {
   requireRule(Array.isArray(input.materialIds) && input.materialIds.length > 0, 'SOURCE_REQUIRED');
@@ -98,6 +98,27 @@ export function applyContent(current, command, input, context) {
     const d = draft(); requireRule(d.kind === 'automation' && d.status === 'draft'); d.status = 'reviewed'; d.reviewedAt = now; d.reviewedBy = actor.id;
   } else if (command === 'automation.approve') {
     const d = draft(); requireRule(d.kind === 'automation' && d.status === 'reviewed', 'REVIEW_REQUIRED'); d.status = 'approved'; d.approvedAt = now; d.approvedBy = actor.id;
+  } else if (command === 'automation.alert.record') {
+    requireRule(context.serverOnly === true, 'FORBIDDEN');
+    const d = draft();
+    requireRule(d.kind === 'automation' && d.status === 'approved', 'REVIEW_REQUIRED');
+    const student = s.students.find(entry => entry.id === d.studentId);
+    requireRule(student, 'NOT_FOUND');
+    const { status, eventId, rosterId } = input;
+    requireRule(validAlertDelivery({ status, eventId, rosterId }, d.id));
+    const previous = d.alertDelivery;
+    requireRule(!previous || previous.rosterId === rosterId, 'AUTOMATION_ROSTER_CHANGED');
+    if (status === 'dispatching') {
+      requireRule(student.status === 'active', 'ARCHIVED');
+      requireRule(student.code === rosterId, 'AUTOMATION_ROSTER_CHANGED');
+    } else {
+      requireRule(previous, 'CONFLICT');
+    }
+    if (previous?.status === status
+      || (previous?.eventId && (!eventId
+        ? previous.status !== 'dispatching'
+        : alertDeliveryRank[status] <= alertDeliveryRank[previous.status]))) return current;
+    d.alertDelivery = { status, eventId, rosterId, updatedAt: now };
   } else requireRule(false, 'UNSUPPORTED_REQUEST');
   s.audit.push({ id: `${id}-audit`, command, at: now, actorId: actor.id, targetId: input.draftId || input.materialId || id, reason: input.reason || '' });
   return s;
