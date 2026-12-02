@@ -5,33 +5,25 @@
 //
 // Student join key: the Python roster (EDUWISE_AUTOMATION_CONFIG) is keyed by its own
 // `student_id`. A workspace student maps to the roster entry keyed by the student's
-// code exactly as saved in the workspace (for example "EF-1001"). A code that is not a
-// valid roster ID falls back to the workspace student ID. See rosterStudentId().
+// code exactly as saved in the workspace (for example "EF-1001").
+import { randomUUID } from 'node:crypto';
 import { callAi as defaultCallAi } from '../lib/aiClient.mjs';
 import { studentSnapshot } from '../lib/studentSnapshot.mjs';
 import { attendanceSummary } from '../../src/domain/reports.js';
 import { can, eligible, requireRule } from '../../src/domain/workspace.js';
 
-const WORKSPACE_KEY = /^[\w-]{1,100}$/; // the Idempotency-Key rule of /api/workspace/commands
 const ROSTER_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/; // Python `Identifier` (student and event IDs)
 const EVENT_ID = /^[A-Za-z0-9][\w-]{0,79}$/; // keys this route accepts; also safe as a path segment
+const ALERT_KEY_PREFIX = 'alert-';
 const STUDENT_ID = /^[\w-]{1,100}$/;
 const LIMIT = /^\d{1,2}$/;
 const CURSOR = /^[1-9]\d{0,18}$/;
 const MAX_CURSOR = 2n ** 63n - 1n;
 const SQLITE_UTC = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})Z?$/;
 
-/** Delivery states the alert API reports, passed through by name. Anything else becomes `unknown`. */
-export const ALERT_STATUSES = Object.freeze([
-  'accepted', // n8n acknowledged the event; it will claim and send it
-  'pending', // recorded, waiting for n8n to claim it
-  'sending', // claimed by n8n, Telegram delivery in progress
-  'telegram_accepted', // Telegram accepted the guardian message
-  'delivery_unknown', // n8n could not confirm whether Telegram delivered it
-  'cancelled', // the guardian link changed before sending; nothing was sent
-  'dispatch_unconfirmed', // n8n did not acknowledge; retrying with the same key is safe
-  'no_guardian_link', // follow-up was needed but no verified guardian chat exists; nothing was sent
-]);
+const EVENT_STATES = new Set(['accepted', 'pending', 'sending', 'telegram_accepted', 'delivery_unknown', 'cancelled', 'dispatch_unconfirmed']);
+const RETRYABLE = new Set(['dispatching', 'dispatch_unconfirmed', 'pending']);
+const SETTLED = new Set(['telegram_accepted', 'delivery_unknown', 'cancelled']);
 const HOMEWORK_STATUSES = new Set(['provisional', 'needs_review']);
 const FEEDBACK_STATUSES = new Set(['pending', 'telegram_accepted', 'delivery_unknown']);
 const QUESTION_STATUSES = new Set(['scored', 'unanswered', 'unreadable']);
@@ -39,7 +31,6 @@ const QUESTION_STATUSES = new Set(['scored', 'unanswered', 'unreadable']);
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
 const finite = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-const alertStatus = value => (ALERT_STATUSES.includes(value) ? value : 'unknown');
 
 function isoInstant(value) {
   const match = typeof value === 'string' && value.match(SQLITE_UTC);
@@ -47,12 +38,8 @@ function isoInstant(value) {
   return iso && !Number.isNaN(Date.parse(iso)) ? iso : null;
 }
 
-/**
- * The roster `student_id` of a workspace student: its code, or its ID when the code is
- * not a valid roster ID (for example a code with spaces or Arabic letters). Null if neither is.
- */
 export function rosterStudentId(student) {
-  return [student.code, student.id].find(value => typeof value === 'string' && ROSTER_ID.test(value)) ?? null;
+  return typeof student.code === 'string' && ROSTER_ID.test(student.code) ? student.code : null;
 }
 
 function visibleStudent(data, studentId) {
@@ -62,71 +49,161 @@ function visibleStudent(data, studentId) {
   return student;
 }
 
+function approvedDraft(data, draftId) {
+  const draft = data.drafts.find(d => d.id === draftId && d.kind === 'automation' && d.studentId);
+  requireRule(draft, 'NOT_FOUND');
+  requireRule(draft.status === 'approved', 'REVIEW_REQUIRED');
+  return draft;
+}
+
+function publicDelivery({ status, eventId, updatedAt }) {
+  return { status, eventId, updatedAt };
+}
+
+async function recordDelivery({ workspace, user }, data, draftId, { status, eventId, rosterId }) {
+  const input = { draftId, status, eventId, rosterId };
+  const idempotencyKey = randomUUID();
+  for (let attempt = 0; ; attempt++) {
+    const draft = approvedDraft(data, draftId);
+    const saved = draft.alertDelivery;
+    if (saved?.status === status && saved.eventId === eventId && saved.rosterId === rosterId) return saved;
+    try {
+      const written = await workspace.execute(user, 'automation.alert.record', input, {
+        expectedRevision: data.revision, idempotencyKey, serverOnly: true,
+      });
+      return approvedDraft(written.data, draftId).alertDelivery;
+    } catch (error) {
+      if (error.code !== 'CONFLICT' || attempt === 3) throw error;
+      ({ data } = await workspace.read(user));
+    }
+  }
+}
+
+async function findEvent(upstream, eventId, rosterId) {
+  let event;
+  try {
+    event = await upstream(`/api/v1/alerts/events/${eventId}`, { timeoutMs: 8000 });
+  } catch (error) {
+    if (error.code === 'NOT_FOUND') return null;
+    throw error;
+  }
+  requireRule(event?.event_id === eventId && event.student_id === rosterId, 'NOT_FOUND');
+  requireRule(EVENT_STATES.has(event.status), 'AI_UNAVAILABLE');
+  return event;
+}
+
+async function saveEvent(ctx, data, draft, event, rosterId) {
+  const saved = draft.alertDelivery;
+  // SQLite can still say pending after n8n has acknowledged receipt or its receipt is uncertain.
+  if (event.status === 'pending' && saved?.eventId === event.event_id && ['accepted', 'dispatch_unconfirmed', 'dispatching'].includes(saved.status)) return saved;
+  return recordDelivery(ctx, data, draft.id, { status: event.status, eventId: event.event_id, rosterId });
+}
+
+async function retryEvent(upstream, eventId, rosterId) {
+  const reply = await upstream(`/api/v1/alerts/events/${eventId}/retry`, { method: 'POST', body: { student_id: rosterId } });
+  requireRule(reply?.event_id === eventId && EVENT_STATES.has(reply.status), 'AI_UNAVAILABLE');
+  return { ...reply, student_id: rosterId };
+}
+
 function recordedAbsences(data, studentId) {
   // The model snapshot caps absences at its training range; guardians are told the real count.
   const sessionIds = new Set(data.sessions.filter(s => eligible(data, studentId, s)).map(s => s.id));
   return attendanceSummary(data.attendance.filter(a => a.studentId === studentId && sessionIds.has(a.sessionId))).absent;
 }
 
-async function triggerAlert({ request, user, workspace, readBody }, upstream) {
+async function triggerAlert(ctx, upstream) {
+  const { request, user, workspace, readBody } = ctx;
   requireRule(can(user.role, 'automation.write'), 'FORBIDDEN');
   const key = request.headers['idempotency-key'];
-  // The key becomes the alert's event ID upstream, so it must also be a roster-style ID.
-  requireRule(typeof key === 'string' && WORKSPACE_KEY.test(key) && EVENT_ID.test(key));
-  const { studentId, draftId = null } = await readBody(request);
+  requireRule(typeof key === 'string' && EVENT_ID.test(key));
+  const { studentId, draftId } = await readBody(request);
   requireRule(typeof studentId === 'string' && STUDENT_ID.test(studentId));
-  requireRule(draftId === null || (typeof draftId === 'string' && draftId.length <= 200));
+  requireRule(typeof draftId === 'string' && draftId && key === ALERT_KEY_PREFIX + draftId);
 
   const { data } = await workspace.read(user);
   const student = visibleStudent(data, studentId);
   requireRule(student.status === 'active', 'ARCHIVED');
-  if (draftId !== null) {
-    const draft = data.drafts.find(d => d.id === draftId);
-    requireRule(draft, 'NOT_FOUND');
-    requireRule(draft.kind === 'automation' && draft.studentId === student.id);
-    requireRule(draft.status === 'approved', 'REVIEW_REQUIRED');
-  }
-  const rosterId = rosterStudentId(student);
-  requireRule(rosterId);
-  // Features come only from saved workspace records, never from the request body.
-  const snapshot = studentSnapshot(data, student.id);
-  requireRule(snapshot.attendance_rate !== undefined, 'NO_EVIDENCE');
-  const result = await upstream('/api/v1/alerts/trigger-risk-eval', {
-    method: 'POST',
-    headers: { 'Idempotency-Key': key },
-    body: {
-      student_id: rosterId,
-      missed_sessions_count: Math.min(recordedAbsences(data, student.id), 1000),
-      student_features: { ...snapshot, student_id: rosterId },
-    },
-  });
+  const draft = approvedDraft(data, draftId);
+  requireRule(draft.studentId === student.id);
+  const prior = draft.alertDelivery;
+  const reply = (delivery, evaluation = {}) => ({ studentId, ...evaluation, delivery: publicDelivery(delivery) });
+  if (prior?.eventId && SETTLED.has(prior.status)) return reply(prior);
 
-  const dispatch = isObject(result?.dispatch_result) ? result.dispatch_result : null;
-  const shouldAlert = result?.should_alert === true;
-  const probability = finite(result?.risk_result?.risk_probability);
-  const missed = result?.missed_sessions_count;
-  return {
-    studentId: student.id,
-    shouldAlert,
-    isAtRisk: typeof result?.is_at_risk === 'boolean' ? result.is_at_risk : null,
+  const rosterId = rosterStudentId(student);
+  requireRule(!prior || prior.rosterId === rosterId, 'AUTOMATION_ROSTER_CHANGED');
+  requireRule(rosterId, 'AUTOMATION_ROSTER_CODE');
+  const snapshot = studentSnapshot(data, student.id);
+  if (!prior?.eventId) requireRule(snapshot.attendance_rate !== undefined, 'NO_EVIDENCE');
+
+  // Recover the event first. A timeout can leave an upstream reservation without a recorded result.
+  let event = await findEvent(upstream, key, rosterId);
+  if (event) {
+    if (event.status === 'pending' && RETRYABLE.has(prior?.status)) event = await retryEvent(upstream, key, rosterId);
+    return reply(await saveEvent(ctx, data, draft, event, rosterId));
+  }
+  if (prior?.eventId && prior.status !== 'dispatching') return reply(prior);
+
+  requireRule(snapshot.attendance_rate !== undefined, 'NO_EVIDENCE');
+  const started = await recordDelivery(ctx, data, draftId, { status: 'dispatching', eventId: key, rosterId });
+  requireRule(started.rosterId === rosterId, 'AUTOMATION_ROSTER_CHANGED');
+  if (started.status !== 'dispatching') return reply(started);
+
+  let result;
+  try {
+    result = await upstream('/api/v1/alerts/trigger-risk-eval', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: {
+        student_id: rosterId,
+        missed_sessions_count: Math.min(recordedAbsences(data, student.id), 1000),
+        student_features: { ...snapshot, student_id: rosterId },
+      },
+    });
+  } catch (error) {
+    if (error.code !== 'CONFLICT') throw error;
+    event = await findEvent(upstream, key, rosterId);
+    if (!event) throw error;
+    return reply(await saveEvent(ctx, data, draft, event, rosterId));
+  }
+
+  requireRule(result?.student_id === rosterId && typeof result.should_alert === 'boolean', 'AI_UNAVAILABLE');
+  const dispatch = result.dispatch_result;
+  let status, eventId;
+  if ((!result.should_alert && dispatch === null) || (result.should_alert && dispatch?.status === 'no_guardian_link' && dispatch.event_id == null)) {
+    status = result.should_alert ? 'no_guardian_link' : 'not_needed';
+    eventId = null;
+  } else {
+    requireRule(result.should_alert && dispatch?.event_id === key && EVENT_STATES.has(dispatch.status), 'AI_UNAVAILABLE');
+    status = dispatch.status;
+    eventId = key;
+  }
+  const probability = finite(result.risk_result?.risk_probability);
+  const missed = result.missed_sessions_count;
+  const recorded = await recordDelivery(ctx, data, draftId, { status, eventId, rosterId });
+  return reply(recorded, {
+    shouldAlert: result.should_alert,
+    isAtRisk: typeof result.is_at_risk === 'boolean' ? result.is_at_risk : null,
     riskProbability: probability !== null && probability >= 0 && probability <= 1 ? probability : null,
     missedSessions: Number.isSafeInteger(missed) && missed >= 0 ? missed : null,
-    delivery: {
-      // No dispatch result means the evaluation found no reason to contact the guardian.
-      status: dispatch ? alertStatus(dispatch.status) : shouldAlert ? 'unknown' : 'not_needed',
-      eventId: typeof dispatch?.event_id === 'string' && EVENT_ID.test(dispatch.event_id) ? dispatch.event_id : null,
-    },
-  };
+  });
 }
 
-async function readAlert({ user, workspace }, upstream, eventId) {
+async function readAlert(ctx, upstream, eventId) {
+  const { user, workspace } = ctx;
   requireRule(can(user.role, 'automation.write'), 'FORBIDDEN');
   requireRule(EVENT_ID.test(eventId));
-  const [event, { data }] = await Promise.all([upstream(`/api/v1/alerts/events/${eventId}`), workspace.read(user)]);
-  // Only events about a student this account can see; others look missing.
-  const student = typeof event?.student_id === 'string' && data.students.find(s => rosterStudentId(s) === event.student_id);
-  requireRule(student, 'NOT_FOUND');
-  return { eventId, studentId: student.id, status: alertStatus(event.status), updatedAt: isoInstant(event.updated_at) };
+  requireRule(eventId.startsWith(ALERT_KEY_PREFIX), 'NOT_FOUND');
+  const { data } = await workspace.read(user);
+  const draft = approvedDraft(data, eventId.slice(ALERT_KEY_PREFIX.length));
+  const student = visibleStudent(data, draft.studentId);
+  const saved = draft.alertDelivery;
+  if (SETTLED.has(saved?.status)) return { studentId: student.id, ...publicDelivery(saved) };
+  const rosterId = saved?.rosterId ?? rosterStudentId(student);
+  requireRule(rosterId, 'AUTOMATION_ROSTER_CODE');
+  const event = await findEvent(upstream, eventId, rosterId);
+  const delivery = event ? await saveEvent(ctx, data, draft, event, rosterId) : saved;
+  requireRule(delivery, 'NOT_FOUND');
+  return { studentId: student.id, ...publicDelivery(delivery) };
 }
 
 function homeworkItem(item) {
@@ -165,13 +242,14 @@ async function studentHomework({ url, user, workspace }, upstream, studentId) {
 
   const { data } = await workspace.read(user);
   const rosterId = rosterStudentId(visibleStudent(data, studentId));
-  requireRule(rosterId);
+  requireRule(rosterId, 'AUTOMATION_ROSTER_CODE');
   const query = new URLSearchParams({ limit: String(Number(limit)), ...(before !== null && { before }) });
   const page = await upstream(`/api/v1/homework/students/${encodeURIComponent(rosterId)}/submissions?${query}`);
+  requireRule(page?.student_id === rosterId && Array.isArray(page.items), 'AI_UNAVAILABLE');
   const next = page?.next_before;
   return {
     studentId,
-    items: (Array.isArray(page?.items) ? page.items : []).slice(0, 50).map(homeworkItem).filter(Boolean),
+    items: page.items.filter(item => item?.student_id === rosterId).slice(0, Number(limit)).map(homeworkItem).filter(Boolean),
     nextBefore: Number.isSafeInteger(next) && next > 0 ? String(next) : null,
   };
 }

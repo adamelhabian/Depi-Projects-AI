@@ -138,6 +138,30 @@ def test_transport_failure_is_sanitized_and_retryable(client):
     assert trigger_alert(client)[0].json()["dispatch_result"]["status"] == "accepted"
 
 
+def test_retry_dispatch_is_scoped_and_uses_the_existing_alert(client):
+    assert trigger_alert(client)[0].status_code == 200
+    route = f"{ALERTS}/events/session-12/retry"
+    body = {"student_id": "EG-800"}
+    with patch("requests.post", return_value=webhook_response()) as dispatch:
+        assert client.post(route, json=body).status_code == 401
+        assert client.post(route, headers=WORKFLOW, json=body).status_code == 401
+        assert client.post(route, headers=OPERATOR, json={"student_id": "EG-901"}).status_code == 404
+        assert client.post(route.replace("session-12", "unknown"), headers=OPERATOR, json=body).status_code == 404
+        dispatch.assert_not_called()
+
+        assert client.post(route, headers=OPERATOR, json=body).json() == {
+            "event_id": "session-12", "status": "accepted",
+        }
+        dispatch.assert_called_once()
+        assert dispatch.call_args.kwargs["json"] == {"event_id": "session-12"}
+
+        claimed = client.post(f"{ALERTS}/claim", headers=WORKFLOW, json={"event_id": "session-12"}).json()
+        assert claimed["student_id"] == "EG-800" and "غياب 3 حصص" in claimed["message"]
+        assert client.post(route, headers=OPERATOR, json=body).json()["status"] == "sending"
+        assert client.post(f"{ALERTS}/claim", headers=WORKFLOW, json={"event_id": "session-12"}).json() == {"send": False}
+        dispatch.assert_called_once()
+
+
 def test_real_ml_inference_dispatches_with_shap(client):
     response, dispatch = trigger_alert(client, student_features={
         "student_id": "EG-800", "group_id": "G-01", "missed_sessions_count": 4,
