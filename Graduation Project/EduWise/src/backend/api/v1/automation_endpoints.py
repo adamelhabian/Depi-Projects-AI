@@ -9,7 +9,7 @@ from secrets import compare_digest
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, StrictBool, ValidationError
 
@@ -29,6 +29,7 @@ from src.ai_automation.storage import (
     finish_homework_feedback,
     get_alert,
     get_homework,
+    list_student_homework,
     reserve_alert,
     save_homework,
 )
@@ -286,3 +287,14 @@ def get_homework_submission(submission_id: Identifier) -> dict:
     if not stored:
         raise HTTPException(404, "Homework submission not found")
     return stored
+
+
+@router.get("/homework/students/{student_id}/submissions", dependencies=[Depends(require_operator)])
+def list_student_homework_submissions(
+    student_id: Identifier,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+) -> dict:
+    """Graded submissions of one roster student, newest first; ``next_before`` pages onward."""
+    items, next_before = list_student_homework(student_id, limit, before)
+    return {"student_id": student_id, "items": items, "next_before": next_before}
