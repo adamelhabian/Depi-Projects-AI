@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import CORS_ORIGINS
+from app.core.errors import register_database_error_handlers
 from app.routers import (
     auth, secretaries, teachers, students, study_groups, lesson_sessions,
     attendance, fee_policies, payments, homework, exams, grades, dashboard, admin,
@@ -21,6 +22,8 @@ if CORS_ORIGINS:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+register_database_error_handlers(app)
 
 app.include_router(auth.router)
 app.include_router(secretaries.router)

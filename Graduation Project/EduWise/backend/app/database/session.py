@@ -11,5 +11,10 @@ def get_db():
     db = SessionLocal()
     try:
         yield db
+    except Exception:
+        # Errors that escape the request (e.g. an IntegrityError turned into a
+        # 409 by app.core.errors) must not leave a half-done transaction behind.
+        db.rollback()
+        raise
     finally:
         db.close()
