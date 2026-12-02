@@ -17,7 +17,7 @@
 On startup, Compose waits for MySQL to become healthy. The backend then applies the existing Alembic migrations, creates the initial Admin account if it does not exist, and starts FastAPI.
 
 ## Frontend connection
-For a React/Vite frontend running on the host, use:
+For a Vite client that calls the REST API directly, use:
 
 ```env
 VITE_API_BASE_URL=http://localhost:8000
@@ -30,6 +30,8 @@ docker compose up -d --force-recreate backend
 ```
 
 If the frontend is also inside Docker Compose, its browser-facing API URL should still be `http://localhost:8000`; server-side container-to-container requests should use `http://backend:8000`.
+
+The EduFlow workspace uses a separate API. See the [workspace contract](CONTRACT.md) for the planned integration.
 
 ## Useful commands
 

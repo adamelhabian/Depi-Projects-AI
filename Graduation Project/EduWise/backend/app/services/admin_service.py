@@ -4,27 +4,28 @@ from sqlalchemy.orm import Session
 from app.models.enums import UserRole
 from app.models.teacher import Teacher
 from app.models.user import User
+from app.services.common import commit_or_rollback
 from app.services.dashboard_service import teacher_dashboard
 
 
-def activate_teacher_account(db: Session, teacher_id):
-    teacher = (
-        db.query(Teacher)
-        .join(User, Teacher.id == User.id)
-        .filter(Teacher.id == teacher_id, User.role == UserRole.TEACHER)
+def set_teacher_account_status(db: Session, teacher_id, *, is_active: bool):
+    user = (
+        db.query(User)
+        .filter(User.id == teacher_id, User.role == UserRole.TEACHER, User.teacher_profile.has())
+        .with_for_update()
         .first()
     )
-    if teacher is None:
+    if user is None:
         raise HTTPException(status_code=404, detail="Teacher not found")
 
-    teacher.user.is_active = True
-    try:
-        db.commit()
-        db.refresh(teacher.user)
-        return teacher.user
-    except Exception:
-        db.rollback()
-        raise
+    user.is_active = is_active
+    commit_or_rollback(db)
+    db.refresh(user)
+    return user
+
+
+def list_users(db: Session):
+    return db.query(User).order_by(User.full_name, User.id).all()
 
 
 def all_teacher_dashboards(db: Session):

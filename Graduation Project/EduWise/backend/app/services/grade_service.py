@@ -1,40 +1,52 @@
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models.grade_record import GradeRecord
 from app.models.student import Student
 from app.models.teacher import Teacher
 from app.models.exam import Exam
 from app.models.homework_assignment import HomeworkAssignment
-from app.models.study_group import StudyGroup
 from app.schemas.domain import GradeCreate, GradeUpdate
+from app.services.common import commit_or_rollback, get_owned_assessment_for_update
 
-def _validate_assessment(db, teacher_id, data):
-    if bool(data.exam_id) == bool(data.homework_id):
-        raise HTTPException(422,"Provide exactly one of exam_id or homework_id")
-    if data.exam_id:
-        assessment=db.query(Exam).join(StudyGroup).filter(Exam.id==data.exam_id,StudyGroup.teacher_id==teacher_id).first()
-    else:
-        assessment=db.query(HomeworkAssignment).join(StudyGroup).filter(HomeworkAssignment.id==data.homework_id,StudyGroup.teacher_id==teacher_id).first()
-    if not assessment: raise HTTPException(404,"Assessment not found")
-    return assessment
+
+def _assessment_for_grade(db, teacher_id, exam_id, homework_id):
+    model, assessment_id = (Exam, exam_id) if exam_id is not None else (HomeworkAssignment, homework_id)
+    return get_owned_assessment_for_update(db, model, assessment_id, teacher_id, missing_detail="Assessment not found")
+
+
+def _validate_earned_marks(assessment, marks):
+    maximum = assessment.total_marks if isinstance(assessment, Exam) else assessment.max_marks
+    if maximum is not None and marks > maximum:
+        raise HTTPException(422, "Obtained marks cannot exceed maximum marks")
+
+
+def _validate_homework_status(exam_id, homework_status):
+    if exam_id is not None and homework_status is not None:
+        raise HTTPException(422, "homework_status can only be used with a homework grade")
+
 
 def create_grade(db: Session, teacher_id, data: GradeCreate):
-    student=db.query(Student).join(Student.teachers).filter(Student.id==data.student_id,Teacher.id==teacher_id).first()
-    if not student: raise HTTPException(404,"Student not found under this teacher")
-    assessment=_validate_assessment(db,teacher_id,data)
-    if data.exam_id and data.homework_status is not None:
-        raise HTTPException(422,"homework_status can only be used with a homework grade")
-    if student not in assessment.study_group.students: raise HTTPException(422,"Student is not assigned to the assessment's study group")
-    max_marks=assessment.total_marks if data.exam_id else assessment.max_marks
-    if max_marks is not None and data.marks_obtained>max_marks: raise HTTPException(422,"Obtained marks cannot exceed maximum marks")
-    obj=GradeRecord(**data.model_dump()); db.add(obj)
-    try: db.commit(); db.refresh(obj); return obj
-    except Exception as exc:
-        db.rollback()
-        # Unique constraints prevent duplicate marks per student/assessment.
-        from sqlalchemy.exc import IntegrityError
-        if isinstance(exc,IntegrityError): raise HTTPException(409,"A grade already exists for this student and assessment")
-        raise
+    student = db.query(Student).join(Student.teachers).filter(
+        Student.id == data.student_id, Teacher.id == teacher_id,
+    ).first()
+    if student is None:
+        raise HTTPException(404, "Student not found under this teacher")
+    if (data.exam_id is None) == (data.homework_id is None):
+        raise HTTPException(422, "Provide exactly one of exam_id or homework_id")
+    assessment = _assessment_for_grade(db, teacher_id, data.exam_id, data.homework_id)
+    _validate_homework_status(data.exam_id, data.homework_status)
+    if student not in assessment.study_group.students:
+        raise HTTPException(422, "Student is not assigned to the assessment's study group")
+    _validate_earned_marks(assessment, data.marks_obtained)
+    grade = GradeRecord(**data.model_dump())
+    db.add(grade)
+    try:
+        commit_or_rollback(db)
+    except IntegrityError as exc:
+        raise HTTPException(409, "A grade already exists for this student and assessment") from exc
+    db.refresh(grade)
+    return grade
 
 def list_grades(db: Session, teacher_id, student_id=None):
     q=db.query(GradeRecord).join(Student).join(Student.teachers).filter(Teacher.id==teacher_id)
@@ -42,13 +54,20 @@ def list_grades(db: Session, teacher_id, student_id=None):
     return q.all()
 
 def update_grade(db: Session, teacher_id, grade_id, data: GradeUpdate):
-    obj=db.query(GradeRecord).join(Student).join(Student.teachers).filter(GradeRecord.id==grade_id,Teacher.id==teacher_id).first()
-    if not obj: raise HTTPException(404,"Grade record not found")
-    values=data.model_dump(exclude_unset=True)
+    grade = db.query(GradeRecord).join(Student).join(Student.teachers).filter(
+        GradeRecord.id == grade_id, Teacher.id == teacher_id,
+    ).first()
+    if grade is None:
+        raise HTTPException(404, "Grade record not found")
+    values = data.model_dump(exclude_unset=True)
+    _validate_homework_status(grade.exam_id, values.get("homework_status"))
     if "marks_obtained" in values:
-        assessment=obj.exam or obj.homework
-        maximum=assessment.total_marks if obj.exam else assessment.max_marks
-        if maximum is not None and values["marks_obtained"]>maximum: raise HTTPException(422,"Obtained marks cannot exceed maximum marks")
-    for k,v in values.items(): setattr(obj,k,v)
-    try: db.commit(); db.refresh(obj); return obj
-    except Exception: db.rollback(); raise
+        assessment = _assessment_for_grade(db, teacher_id, grade.exam_id, grade.homework_id)
+        _validate_earned_marks(assessment, values["marks_obtained"])
+        # The grade may have changed while we waited for the assessment lock.
+        db.refresh(grade, with_for_update=True)
+    for field, value in values.items():
+        setattr(grade, field, value)
+    commit_or_rollback(db)
+    db.refresh(grade)
+    return grade

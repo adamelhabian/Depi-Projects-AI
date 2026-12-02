@@ -4,7 +4,6 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    DateTime,
     Enum as SQLAlchemyEnum,
     Text,
     ForeignKey,
@@ -13,6 +12,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.database.types import UTCDateTime
 from app.models.enums import AttendanceStatus
 
 
@@ -55,7 +55,7 @@ class AttendanceRecord(Base):
     )
 
     recorded_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )

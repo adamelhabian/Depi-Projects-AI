@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
-    DateTime,
     Enum as SQLAlchemyEnum,
     ForeignKey,
     Numeric,
@@ -14,6 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.database.types import UTCDateTime
 from app.models.enums import PaymentMethod, PaymentStatus
 
 
@@ -51,14 +51,14 @@ class PaymentTransaction(Base):
     )
 
     recorded_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
 
     # NULL while payment is pending; set when payment is confirmed.
     paid_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
     )
 

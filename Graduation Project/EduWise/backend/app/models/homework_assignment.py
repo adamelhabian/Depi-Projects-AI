@@ -6,7 +6,6 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
-    DateTime,
     ForeignKey,
     Numeric,
     String,
@@ -15,6 +14,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.database.types import UTCDateTime
 
 
 class HomeworkAssignment(Base):
@@ -30,11 +30,11 @@ class HomeworkAssignment(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     due_date: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        UTCDateTime, nullable=True
     )
 
     assigned_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
