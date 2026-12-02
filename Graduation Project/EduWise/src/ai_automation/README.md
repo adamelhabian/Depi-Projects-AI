@@ -91,10 +91,12 @@ FastAPI routes in `src/backend/api/v1/automation_endpoints.py` provide programma
 
 - `POST /api/v1/alerts/trigger-risk-eval`: Accepts student features or precomputed risk scores. Verifies guardian contact data, records an idempotent event, and dispatches the alert via n8n webhook.
 - `GET /api/v1/alerts/events/{event_id}`: Retrieves event status and delivery state.
+- `POST /api/v1/alerts/events/{event_id}/retry` uses the operator token to retry dispatch of an existing pending event. The caller supplies the event's original `student_id`. The message and event ID stay the same.
 - `POST /api/v1/alerts/claim`: Called by n8n to claim pending alert payloads using authorized workflow credentials.
 - `POST /api/v1/alerts/audit-callback`: Confirms successful delivery to Telegram with the resulting Telegram message ID.
 - `POST /api/v1/homework/context`: Validates student authorization and returns the active rubric configuration.
 - `POST /api/v1/homework/submissions`: Ingests and stores provisional homework grades calculated by the vision pipeline.
+- `GET /api/v1/homework/students/{student_id}/submissions` uses the operator token to list a student's grades newest first. Pass `limit` (1–50) and use the response's `next_before` as the next request's `before` cursor.
 - `POST /api/v1/homework/feedback-callback`: Confirms delivery of feedback messages to the student.
 
 ### Storage schema
