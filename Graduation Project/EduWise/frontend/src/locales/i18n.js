@@ -98,6 +98,7 @@ export const resolveEmployeeDisplay = (userId, users = [], lang = 'ar') => {
   return lang === 'ar' ? 'غير متاح' : 'Not available';
 };
 export const statusLabels = {
+  queued: ['Queued', 'في قائمة الانتظار'], running: ['Running', 'جارٍ التنفيذ'],
   present: ['Present', 'حاضر'], late: ['Late', 'متأخر'], absent: ['Absent', 'غائب'], excused: ['Excused', 'بعذر'], unrecorded: ['Not recorded', 'غير مسجل'],
   active: ['Active', 'نشط'], archived: ['Archived', 'مؤرشف'], draft: ['Draft', 'مسودة'], reviewed: ['Reviewed', 'تمت المراجعة'], approved: ['Approved · not delivered', 'معتمد · لم يُرسل'],
   ready: ['Ready · demo bank', 'جاهز · بنك تجريبي'], failed: ['Failed', 'فشل'], uploading: ['Uploading', 'جارٍ الرفع'], processing: ['Processing', 'جارٍ التجهيز'], succeeded: ['Succeeded · demo', 'نجح · تجريبي'], 'teacher-reviewed': ['Teacher reviewed · not a final grade', 'مراجعة مدرس · ليست درجة نهائية'],

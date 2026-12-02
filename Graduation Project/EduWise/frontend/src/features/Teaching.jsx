@@ -206,7 +206,7 @@ export function Materials() {
           <span className="material-preview-action"><Eye size={17} />{t('View details', 'عرض البيانات')}</span>
         </button>
         <div className="feature-card">
-          <Status value={m.status} /><h2>{pick(m.title)}</h2><p>{pages(m)} · {formatGrade(m.grade)}</p>
+          <Status value={m.status} label={isStoredMaterial(m) ? t('Ready', 'جاهز') : undefined} /><h2>{pick(m.title)}</h2><p>{pages(m)} · {formatGrade(m.grade)}</p>
           <details className="material-source-note"><summary>{t('About this source', 'عن المصدر ده')}</summary><p>{sourceNote(m)}</p></details>
           {ready(m)
             ? <a className="btn btn-secondary" href={'#studio?materialId=' + encodeURIComponent(m.id)}>{t('Prepare from this source', 'تجهيز من المصدر')}<ArrowUpRight size={16} className="directional" /></a>
@@ -221,7 +221,7 @@ export function Materials() {
       description={isDemo ? t('Source metadata preview, not a PDF viewer.', 'معاينة بيانات المصدر، وليست عرض صفحات PDF.') : t('Saved details for this source.', 'البيانات المحفوظة لهذا المصدر.')} closeLabel={t('Close preview', 'إغلاق المعاينة')}>
       {preview && <div className="source-preview-details">
         <img src={preview.image || '/images/materials-blue.webp'} width="1536" height="1024" alt="" />
-        <div className="preview-metadata"><Status value={preview.status} /><span>{formatGrade(preview.grade)}</span><span>{pages(preview)}</span></div>
+        <div className="preview-metadata"><Status value={preview.status} label={isStoredMaterial(preview) ? t('Ready', 'جاهز') : undefined} /><span>{formatGrade(preview.grade)}</span><span>{pages(preview)}</span></div>
         <p className="info-note">{preview.storage === 'demo-bank'
           ? t('Ready demo question bank. This photograph illustrates preparation; it is not the original document.', 'بنك أسئلة تجريبي جاهز. الصورة توضيحية للتحضير وليست المستند الأصلي.')
           : sourceNote(preview)}</p>
@@ -437,7 +437,7 @@ function RagJobStatus({ job, onDraft }) {
   const current = active ? observed ?? job : job;
   const status = current.upstreamStatus ?? current.status;
   return <div className="feature-form">
-    <p role="status"><Status value={status} /> {pendingJob(current) && (status === 'queued'
+    <p role="status"><Status value={status} label={status === 'succeeded' ? t('Succeeded', 'نجح') : undefined} /> {pendingJob(current) && (status === 'queued'
       ? t('Waiting to generate questions.', 'في انتظار بدء توليد الأسئلة.')
       : t('Generating questions from the PDF…', 'جارٍ توليد الأسئلة من ملف PDF…'))}</p>
     {current.status === 'failed' && current.failure && <RagProblem error={current.failure} />}
@@ -554,7 +554,7 @@ function RagStudio() {
     {!!jobs.length && <details className="panel feature-card">
       <summary>{t('Generation job history', 'سجل مهام التوليد')}</summary>
       {jobs.map(j => <div className="row-actions" key={j.id}>
-        <Status value={j.status} /><span>{date(j.completedAt ?? j.createdAt, true)}</span>
+        <Status value={j.status} label={j.status === 'succeeded' ? t('Succeeded', 'نجح') : undefined} /><span>{date(j.completedAt ?? j.createdAt, true)}</span>
         {j.failure && <RagProblem error={j.failure} />}
         {j.id !== job?.id && pendingJob(j) && <Button variant="secondary" onClick={() => setTracked(j)}>
           {t('Track this job', 'متابعة هذه المهمة')}
