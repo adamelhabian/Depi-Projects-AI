@@ -1,0 +1,137 @@
+{
+  "model_version": "dropout-risk-v1-a6585ea79eb8",
+  "classifier": "LogisticRegression",
+  "provenance": "Synthetic dropout label simulated from a noisy latent risk score; not real attrition data.",
+  "test_count": 600,
+  "dropout_count": 65,
+  "dropout_prevalence": 0.10833333333333334,
+  "threshold": 0.49711585242428774,
+  "accuracy": 0.715,
+  "precision": 0.21505376344086022,
+  "recall": 0.6153846153846154,
+  "f1": 0.3187250996015936,
+  "f2": 0.4484304932735426,
+  "roc_auc": 0.7485549964054637,
+  "pr_auc": 0.27671041343511166,
+  "class_order": [
+    0,
+    1
+  ],
+  "matrix_axes": [
+    "actual",
+    "predicted"
+  ],
+  "confusion_matrix": [
+    [
+      389,
+      146
+    ],
+    [
+      25,
+      40
+    ]
+  ],
+  "selection": {
+    "winner": {
+      "classifier": "LogisticRegression",
+      "parameters": {
+        "C": 0.1
+      },
+      "oof_pr_auc": 0.35439511780288513,
+      "oof_f2": 0.5270496374790853,
+      "oof_precision": 0.2523364485981308,
+      "oof_recall": 0.7241379310344828,
+      "threshold": 0.49711585242428774
+    },
+    "candidates": [
+      {
+        "classifier": "LogisticRegression",
+        "parameters": {
+          "C": 0.1
+        },
+        "oof_pr_auc": 0.35439511780288513,
+        "oof_f2": 0.5270496374790853,
+        "oof_precision": 0.2523364485981308,
+        "oof_recall": 0.7241379310344828,
+        "threshold": 0.49711585242428774
+      },
+      {
+        "classifier": "LogisticRegression",
+        "parameters": {
+          "C": 1.0
+        },
+        "oof_pr_auc": 0.3518346593634732,
+        "oof_f2": 0.5263157894736842,
+        "oof_precision": 0.2572614107883817,
+        "oof_recall": 0.7126436781609196,
+        "threshold": 0.5059351823250445
+      },
+      {
+        "classifier": "RandomForestClassifier",
+        "parameters": {
+          "max_depth": null,
+          "min_samples_leaf": 5,
+          "n_estimators": 150
+        },
+        "oof_pr_auc": 0.2887362748706668,
+        "oof_f2": 0.5285714285714286,
+        "oof_precision": 0.26203966005665724,
+        "oof_recall": 0.7088122605363985,
+        "threshold": 0.211197370396291
+      },
+      {
+        "classifier": "RandomForestClassifier",
+        "parameters": {
+          "max_depth": null,
+          "min_samples_leaf": 15,
+          "n_estimators": 150
+        },
+        "oof_pr_auc": 0.3048101058757011,
+        "oof_f2": 0.5255681818181819,
+        "oof_precision": 0.25837988826815644,
+        "oof_recall": 0.7088122605363985,
+        "threshold": 0.3158286816086482
+      },
+      {
+        "classifier": "XGBClassifier",
+        "parameters": {
+          "learning_rate": 0.07,
+          "max_depth": 2,
+          "n_estimators": 100
+        },
+        "oof_pr_auc": 0.32386403960723337,
+        "oof_f2": 0.5390113162596784,
+        "oof_precision": 0.28503937007874014,
+        "oof_recall": 0.6934865900383141,
+        "threshold": 0.4931679368019104
+      },
+      {
+        "classifier": "XGBClassifier",
+        "parameters": {
+          "learning_rate": 0.07,
+          "max_depth": 3,
+          "n_estimators": 100
+        },
+        "oof_pr_auc": 0.30637233441326944,
+        "oof_f2": 0.5439560439560439,
+        "oof_precision": 0.2551546391752577,
+        "oof_recall": 0.7586206896551724,
+        "threshold": 0.3881891667842865
+      }
+    ],
+    "folds": 5,
+    "seed": 42,
+    "beta": 2.0,
+    "train_sha256": "0f14fb05dc3baa110754e0d7ba3a1ffa35232531d2877828c46a99b0cf99a007"
+  },
+  "versions": {
+    "python": "3.14",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.9.1",
+    "xgboost": "3.4.1",
+    "joblib": "1.6.0",
+    "scipy": "1.18.1"
+  },
+  "test_sha256": "57d36bdf9527d80e40a8c0de0cc3bd0295ccbe9b7c590158f6eeec2e16e3dff2"
+}
