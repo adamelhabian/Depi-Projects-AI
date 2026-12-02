@@ -10,6 +10,9 @@ env/
 .git/
 .gitignore
 .pytest_cache/
+tests/
+pytest.ini
+requirements-dev.txt
 .mypy_cache/
 .ruff_cache/
 .coverage

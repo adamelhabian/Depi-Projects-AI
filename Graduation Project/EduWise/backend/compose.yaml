@@ -1,7 +1,9 @@
 services:
   db:
     image: mysql:8.4
-    container_name: eduwise_mysql
+    # Overridable so the throwaway test database (tests/test-db.env) can run
+    # next to a development database.
+    container_name: ${MYSQL_CONTAINER_NAME:-eduwise_mysql}
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-eduwise}
