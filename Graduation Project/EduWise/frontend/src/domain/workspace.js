@@ -158,6 +158,18 @@ export function applyOperation(current, command, input, context) {
   return state;
 }
 
+export const alertDeliveryRank = Object.freeze({
+  dispatching: 0, dispatch_unconfirmed: 1, pending: 2, accepted: 3, sending: 4,
+  telegram_accepted: 5, delivery_unknown: 5, cancelled: 5,
+});
+
+export function validAlertDelivery({ status, eventId, rosterId }, draftId) {
+  if (typeof rosterId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(rosterId)) return false;
+  if (status === 'not_needed' || status === 'no_guardian_link') return eventId === null;
+  return Object.hasOwn(alertDeliveryRank, status)
+    && typeof eventId === 'string' && /^alert-[\w-]{1,74}$/.test(eventId) && eventId === `alert-${draftId}`;
+}
+
 // Persisted snapshots are untrusted input. Reject a broken graph instead of partly importing it.
 export function validateWorkspace(s) {
   requireRule(s?.schemaVersion === SCHEMA && Number.isSafeInteger(s.revision) && s.revision >= 0 && s.center?.id === 'nile' && s.center.timezone === 'Africa/Cairo', 'CORRUPT');
@@ -194,7 +206,13 @@ export function validateWorkspace(s) {
       requireRule(Array.isArray(d.title) && d.title.length === 2 && Array.isArray(d.questions) && d.questions.length > 0, 'CORRUPT');
       for (const q of d.questions) requireRule(typeof q.id === 'string' && Array.isArray(q.text) && q.text.length === 2 && q.text.every(x => typeof x === 'string') && Array.isArray(q.choices) && q.choices.length === 4 && q.choices.every(c => typeof c.id === 'string' && Array.isArray(c.label) && c.label.length === 2 && c.label.every(x => typeof x === 'string')) && new Set(q.choices.map(c => c.id)).size === 4 && q.choices.some(c => c.id === q.correctChoiceId) && Array.isArray(q.explanation) && q.explanation.length === 2 && q.explanation.every(x => typeof x === 'string') && has('materials', q.citation?.materialId), 'CORRUPT');
       requireRule(new Set(d.questions.map(q => q.id)).size === d.questions.length, 'CORRUPT');
-    } else if (d.kind === 'automation') requireRule(Array.isArray(d.content) && d.content.length === 2 && d.content.every(x => typeof x === 'string') && has('automationRuns', d.runId) && d.delivery === 'unavailable', 'CORRUPT');
+    } else if (d.kind === 'automation') {
+      requireRule(Array.isArray(d.content) && d.content.length === 2 && d.content.every(x => typeof x === 'string') && has('automationRuns', d.runId) && d.delivery === 'unavailable', 'CORRUPT');
+      if (d.alertDelivery !== undefined) {
+        requireRule(d.status === 'approved' && has('students', d.studentId) && d.alertDelivery
+          && validAlertDelivery(d.alertDelivery, d.id) && validInstant(d.alertDelivery.updatedAt), 'CORRUPT');
+      }
+    }
     else if (d.kind === 'essay') requireRule(typeof d.answer === 'string' && Array.isArray(d.suggestion) && d.suggestion.length === 3 && d.suggestion.every(x => Number.isInteger(x.score) && x.score >= 0 && x.score <= 1) && (!d.teacherOverride || (Array.isArray(d.teacherOverride.scores) && d.teacherOverride.scores.length === 3 && d.teacherOverride.scores.every(x => Number.isInteger(x) && x >= 0 && x <= 1))), 'CORRUPT');
     else requireRule(has('materials', d.materialId) && Array.isArray(d.sections) && d.sections.every(x => Array.isArray(x.title) && Number.isInteger(x.minutes)) && typeof d.notes === 'string', 'CORRUPT');
   }
