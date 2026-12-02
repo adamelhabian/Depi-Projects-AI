@@ -109,6 +109,10 @@ class AlertClaimRequest(Contract):
     event_id: Identifier
 
 
+class AlertRetryRequest(Contract):
+    student_id: Identifier
+
+
 class AlertAuditCallbackRequest(AlertClaimRequest):
     student_id: Identifier
     status: Literal["telegram_accepted", "delivery_unknown"]
@@ -138,6 +142,14 @@ def evaluate_risk(request: TriggerRiskEvalRequest) -> dict:
     if request.direct_risk_result:
         return request.direct_risk_result.model_dump()
     return {"is_at_risk": None, "risk_probability": None}
+
+
+def dispatch_reserved_alert(event_id: str) -> dict:
+    try:
+        return dispatch_student_alert(event_id)
+    except N8nDispatchError:
+        logger.warning("n8n did not acknowledge alert %s", event_id)
+        return {"event_id": event_id, "status": "dispatch_unconfirmed"}
 
 
 @router.post("/alerts/trigger-risk-eval", dependencies=[Depends(require_operator)])
@@ -194,12 +206,20 @@ def trigger_student_risk_eval(
     if delivery_status != "pending":
         result["dispatch_result"] = {"event_id": event_id, "status": delivery_status}
         return result
-    try:
-        result["dispatch_result"] = dispatch_student_alert(event_id)
-    except N8nDispatchError:
-        logger.warning("n8n did not acknowledge alert %s", event_id)
-        result["dispatch_result"] = {"event_id": event_id, "status": "dispatch_unconfirmed"}
+    result["dispatch_result"] = dispatch_reserved_alert(event_id)
     return result
+
+
+@router.post("/alerts/events/{event_id}/retry", dependencies=[Depends(require_operator)])
+def retry_alert_dispatch(event_id: Identifier, request: AlertRetryRequest) -> dict:
+    """Hand the same reserved alert back to n8n without changing its recipient or message."""
+    event = get_alert(event_id)
+    if not event or event["student_id"] != request.student_id:
+        raise HTTPException(404, "Alert event not found")
+    status = event["status"]
+    if status == "pending":
+        status = dispatch_reserved_alert(event_id)["status"]
+    return {"event_id": event_id, "status": status}
 
 
 @router.get("/alerts/events/{event_id}", dependencies=[Depends(require_operator)])

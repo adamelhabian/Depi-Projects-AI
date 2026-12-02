@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertDialog } from '@base-ui/react/alert-dialog';
 import { Switch } from '@base-ui/react/switch';
 import {
@@ -97,9 +97,10 @@ export function Overview() {
 // through n8n to the guardian's verified Telegram chat. One idempotency key per draft
 // means repeating or retrying a send never reaches the guardian twice.
 const deliveryLabels = {
-  not_sent: ['No alert has been sent for this draft', 'لم يُرسل تنبيه لهذه المسودة'],
+  not_sent: ['No delivery recorded for this draft', 'لا توجد حالة إرسال مسجلة لهذه المسودة'],
   not_needed: ['No alert needed · nothing was sent', 'لا حاجة لتنبيه · لم يُرسل شيء'],
   no_guardian_link: ['No verified guardian Telegram link · nothing was sent', 'لا يوجد ربط تليجرام موثّق لولي الأمر · لم يُرسل شيء'],
+  dispatching: ['Confirmation pending for this send attempt', 'محاولة الإرسال في انتظار التأكيد'],
   accepted: ['Handed to n8n · waiting for Telegram', 'تم التسليم إلى n8n · في انتظار تليجرام'],
   pending: ['Recorded · waiting for n8n', 'تم التسجيل · في انتظار n8n'],
   sending: ['Sending on Telegram…', 'جارٍ الإرسال على تليجرام…'],
@@ -117,62 +118,76 @@ const deliveryHints = {
   cancelled: ['The guardian link changed before n8n picked up the alert, so it was not sent.', 'ربط ولي الأمر تغيّر قبل أن يستلم n8n التنبيه، لذلك لم يُرسل.'],
 };
 const deliveryTone = { telegram_accepted: 'succeeded', not_needed: 'reviewed', delivery_unknown: 'failed', cancelled: 'failed', no_guardian_link: 'failed', dispatch_unconfirmed: 'failed' };
-const sendable = new Set(['not_sent', 'not_needed', 'no_guardian_link', 'dispatch_unconfirmed']);
+const sendable = new Set(['not_sent', 'not_needed', 'no_guardian_link', 'dispatching', 'dispatch_unconfirmed', 'pending']);
 
 function GuardianAlert({ draft, student }) {
   const { t, lang, pick, date, errorText, account, refresh } = useWorkspace();
   const key = alertKeyForDraft(draft.id), actorId = account?.id, name = pick(student.name);
+  const [initialDelivery] = useState(draft.alertDelivery);
   const [confirming, setConfirming] = useState(false), [busy, setBusy] = useState(false), [polling, setPolling] = useState(false);
-  const [delivery, setDelivery] = useState(null), [evaluation, setEvaluation] = useState(null), [error, setError] = useState(null), [notice, setNotice] = useState(null);
+  const [latestDelivery, setDelivery] = useState(null), [evaluation, setEvaluation] = useState(null), [error, setError] = useState(null);
+  const savedDelivery = draft.alertDelivery;
+  const delivery = !latestDelivery || savedDelivery?.updatedAt > (latestDelivery.updatedAt ?? '') ? savedDelivery : latestDelivery;
   // Cancel takes the initial focus so pressing Enter in the dialog never sends a real message.
   const controller = useRef(null), cancel = useRef(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  const knownUpdate = useRef(savedDelivery?.updatedAt);
+  knownUpdate.current = savedDelivery?.updatedAt;
 
-  // Runs one request (send or check), then follows an in-flight alert until Telegram settles it.
-  async function track(task) {
+  const track = useCallback(async (task, sending = false) => {
     controller.current?.abort();
     const { signal } = controller.current = new AbortController();
-    setBusy(true); setError(null); setNotice(null);
+    let latest;
+    const update = next => {
+      if (signal.aborted) return;
+      latest = next;
+      setDelivery(next);
+    };
+    setBusy(true); setPolling(false); setError(null);
     try {
-      const eventId = await task(signal);
-      if (!eventId || signal.aborted) return;
+      const next = await task(signal);
+      update(next);
+      if (signal.aborted || !next.eventId || !alertInFlight(next.status)) return;
       setBusy(false); setPolling(true);
-      await pollAlertStatus(next => api.alertStatus(eventId, { signal: next, actorId }), { signal, onUpdate: setDelivery });
+      await pollAlertStatus(signal => api.alertStatus(next.eventId, { signal, actorId }), { signal, onUpdate: update });
     } catch (e) {
       if (signal.aborted) return;
-      if (e.code === 'AUTH_REQUIRED') refresh();
-      setError(e);
+      if (sending || e.code === 'AUTH_REQUIRED') refresh();
+      setError({ error: e, sending });
     } finally {
-      if (!signal.aborted) { setBusy(false); setPolling(false); }
+      if (!signal.aborted) {
+        setBusy(false); setPolling(false);
+        if (latest?.updatedAt && latest.updatedAt !== knownUpdate.current) refresh();
+      }
     }
-  }
-  async function check(signal) {
+  }, [actorId, refresh]);
+  const check = useCallback(async (signal, eventId, allowMissing = false) => {
     try {
-      const status = await api.alertStatus(key, { signal, actorId });
-      setDelivery(status);
-      return alertInFlight(status.status) ? key : null;
+      return await api.alertStatus(eventId, { signal, actorId });
     } catch (e) {
-      if (e.code !== 'NOT_FOUND') throw e;
-      setDelivery({ status: 'not_sent' });
-      return null;
+      if (e.code !== 'NOT_FOUND' || !allowMissing) throw e;
+      return { status: 'not_sent' };
     }
-  }
+  }, [actorId]);
+  useEffect(() => {
+    if (initialDelivery?.eventId && (alertInFlight(initialDelivery.status) || ['dispatching', 'dispatch_unconfirmed'].includes(initialDelivery.status))) {
+      track(signal => check(signal, initialDelivery.eventId));
+    }
+    return () => controller.current?.abort();
+  }, [initialDelivery, check, track]);
+
   const send = () => {
     setConfirming(false);
     track(async signal => {
-      try {
-        const result = await api.triggerAlert(student.id, { idempotencyKey: key, actorId, draftId: draft.id, signal });
-        setEvaluation(result); setDelivery(result.delivery);
-        return alertInFlight(result.delivery.status) ? result.delivery.eventId : null;
-      } catch (e) {
-        if (e.code !== 'CONFLICT') throw e;
-        setNotice(t('An alert for this draft was already recorded from earlier attendance, so nothing new was sent. Its delivery state is shown here.', 'تم تسجيل تنبيه لهذه المسودة من بيانات حضور سابقة، لذلك لم يُرسل شيء جديد. حالة الإرسال معروضة هنا.'));
-        return check(signal);
-      }
-    });
+      const result = await api.triggerAlert(student.id, { idempotencyKey: key, actorId, draftId: draft.id, signal });
+      if (!signal.aborted && 'shouldAlert' in result) setEvaluation(result);
+      return result.delivery;
+    }, true);
   };
 
-  const status = delivery?.status, hint = deliveryHints[status];
+  const status = delivery?.status ?? 'not_sent', hint = deliveryHints[status];
+  const rosterChanged = savedDelivery && savedDelivery.rosterId !== student.code;
+  const maySend = student.status === 'active' && !rosterChanged && sendable.has(status);
+  const retrying = alertInFlight(status) || ['dispatching', 'dispatch_unconfirmed'].includes(status);
   const stalled = !busy && !polling && alertInFlight(status);
   const risk = evaluation?.riskProbability == null ? '' : ` (${Math.round(evaluation.riskProbability * 100)}%)`;
   const summary = evaluation && [
@@ -183,22 +198,22 @@ function GuardianAlert({ draft, student }) {
     <strong>{t('Guardian Telegram alert', 'تنبيه تليجرام لولي الأمر')} · <bdi>{name}</bdi></strong>
     <p className="info-note">{t('Approving sent nothing. Sending is a separate step: it checks saved attendance and the risk model, and may send a real Telegram message to the guardian.', 'الاعتماد لم يرسل شيئاً. الإرسال خطوة منفصلة: بيراجع الحضور المحفوظ ونموذج المخاطر، وممكن يبعت رسالة تليجرام حقيقية لولي الأمر.')}</p>
     <div role="status" aria-live="polite" className="stack">
-      {status && <p><span className="record-status" data-status={deliveryTone[status]}>{pick(deliveryLabels[status] || deliveryLabels.unknown)}</span>{delivery.updatedAt && <small> · {date(delivery.updatedAt, true)}</small>}</p>}
+      <p><span className="record-status" data-status={deliveryTone[status]}>{pick(deliveryLabels[status] || deliveryLabels.unknown)}</span>{delivery?.updatedAt && <small> · {date(delivery.updatedAt, true)}</small>}</p>
       {hint && <p>{pick(hint)}</p>}
+      {rosterChanged && sendable.has(status) && <p>{automationErrorText({ code: 'AUTOMATION_ROSTER_CHANGED' }, lang)}</p>}
       {summary && <small>{t('Evaluation:', 'التقييم:')} {summary}</small>}
-      {notice && <p>{notice}</p>}
       {(busy || polling) && <p><LoaderCircle size={15} className="ux-spinner" aria-hidden="true" /> {busy ? t('Contacting the alert service…', 'جارٍ التواصل مع خدمة التنبيهات…') : t('Following Telegram delivery…', 'جارٍ متابعة الإرسال على تليجرام…')}</p>}
       {stalled && <p>{t('Telegram has not confirmed yet. Check again in a few minutes.', 'تليجرام لم يؤكد بعد. تحقق مرة أخرى بعد دقائق.')}</p>}
     </div>
-    {error && <div role="alert" className="form-error">{automationErrorText(error, lang, { sending: true }) ?? errorText(error)}</div>}
+    {error && <div role="alert" className="form-error">{automationErrorText(error.error, lang, { sending: error.sending }) ?? errorText(error.error)}</div>}
     <div className="row-actions">
-      {(!status || sendable.has(status)) && <Button disabled={busy || polling} onClick={() => setConfirming(true)}><Send size={15} aria-hidden="true" />{status === 'dispatch_unconfirmed' ? t('Retry Telegram alert…', 'إعادة محاولة التنبيه…') : t('Send Telegram alert…', 'إرسال تنبيه تليجرام…')}</Button>}
-      <Button variant="secondary" disabled={busy || polling} onClick={() => track(check)}>{t('Check delivery status', 'التحقق من حالة الإرسال')}</Button>
+      {maySend && <Button disabled={busy || polling} onClick={() => setConfirming(true)}><Send size={15} aria-hidden="true" />{retrying ? t('Retry Telegram alert…', 'إعادة محاولة التنبيه…') : t('Send Telegram alert…', 'إرسال تنبيه تليجرام…')}</Button>}
+      <Button variant="secondary" disabled={busy || polling} onClick={() => track(signal => check(signal, delivery?.eventId ?? key, !delivery?.eventId))}>{t('Check delivery status', 'التحقق من حالة الإرسال')}</Button>
     </div>
     <AlertDialog.Root open={confirming} onOpenChange={open => { if (!open) setConfirming(false); }}><AlertDialog.Portal><AlertDialog.Backdrop className="modal-backdrop" /><AlertDialog.Popup className="modal-panel" initialFocus={cancel}><div className="stack">
       <AlertDialog.Title className="modal-title">{t('Send a real Telegram message to the guardian?', 'إرسال رسالة تليجرام حقيقية لولي الأمر؟')}</AlertDialog.Title>
       <AlertDialog.Description className="info-note">{t(`EduWise will check ${name}’s saved attendance and academic-risk evaluation. If follow-up is needed and the guardian has a verified Telegram link, the center’s standard Arabic alert is sent to the guardian right away. A sent message cannot be recalled.`, `هيراجع EduWise حضور ${name} المحفوظ وتقييم المخاطر الأكاديمية. لو الطالب محتاج متابعة ولولي الأمر ربط تليجرام موثّق، هتتبعت رسالة السنتر العربية المعتمدة لولي الأمر فوراً. الرسالة بعد إرسالها لا يمكن سحبها.`)}</AlertDialog.Description>
-      <p>{t('The draft text above is not sent: the alert service writes the message from verified records.', 'نص المسودة أعلاه لا يُرسل: خدمة التنبيهات تكتب الرسالة من السجلات الموثّقة.')}</p>
+      <p>{t('The alert service writes the guardian message from verified records.', 'خدمة التنبيهات تكتب رسالة ولي الأمر من السجلات الموثّقة.')}</p>
       <p>{t('Sending this draft again never gives the guardian a second message.', 'إعادة إرسال هذه المسودة لا ترسل لولي الأمر رسالة ثانية.')}</p>
       <div className="row-actions"><Button onClick={send}><Send size={15} aria-hidden="true" />{t('Send Telegram alert', 'إرسال تنبيه تليجرام')}</Button><AlertDialog.Close ref={cancel} className="btn btn-secondary">{t('Cancel', 'إلغاء')}</AlertDialog.Close></div>
     </div></AlertDialog.Popup></AlertDialog.Portal></AlertDialog.Root>

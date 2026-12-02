@@ -77,9 +77,9 @@ function TelegramHomework({ student }) {
 }
 
 function AssessmentResults({ student }) {
-  const { t, isDemo } = useWorkspace();
+  const { t, isDemo, account } = useWorkspace();
   // The demo stays fully client-side: no graded homework is fetched.
-  if (!isDemo) return <TelegramHomework student={student} />;
+  if (!isDemo) return <TelegramHomework key={JSON.stringify([account?.id, student.id, student.code])} student={student} />;
   return <section className="panel feature-card"><h2>{t('Assessment results','نتائج الاختبارات')}</h2><p>{t('No approved student-linked grades are available. Essay demo suggestions are not final grades.','لا توجد درجات معتمدة مرتبطة بالطالب. اقتراحات تجربة المقالي ليست درجات نهائية.')}</p></section>;
 }
 

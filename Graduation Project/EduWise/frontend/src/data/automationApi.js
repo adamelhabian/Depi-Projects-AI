@@ -7,7 +7,7 @@ export const automationApi = {
   triggerAlert: (studentId, { idempotencyKey, actorId, draftId, signal } = {}) => request({
     method: 'post', url: '/automation/alerts/trigger', signal, timeout: 45_000,
     headers: { ...accountHeader(actorId), 'Idempotency-Key': idempotencyKey },
-    data: { studentId, ...(draftId && { draftId }) },
+    data: { studentId, draftId },
   }),
   alertStatus: (eventId, { signal, actorId } = {}) => request({
     method: 'get', url: `/automation/alerts/${encodeURIComponent(eventId)}`, signal, headers: accountHeader(actorId),
@@ -63,10 +63,11 @@ const messages = {
   AI_UNAVAILABLE: ['The automation service is unavailable. Try again shortly.', 'خدمة الأتمتة غير متاحة. جرّب بعد قليل.'],
   AI_TIMEOUT: ['The automation service took too long to answer. Try again shortly.', 'خدمة الأتمتة اتأخرت في الرد. جرّب بعد قليل.'],
   QUEUE_FULL: ['The automation service is busy. Try again in a minute.', 'خدمة الأتمتة مشغولة. جرّب بعد دقيقة.'],
+  AUTOMATION_ROSTER_CODE: ['Use a student code from the Telegram automation roster.', 'استخدم كود الطالب المسجل في قائمة أتمتة تليجرام.'],
+  AUTOMATION_ROSTER_CHANGED: ['The student code changed after this alert was recorded. Check the saved delivery status.', 'تغيّر كود الطالب بعد تسجيل التنبيه. تحقّق من حالة الإرسال المحفوظة.'],
 };
 // What a failed alert request means for the guardian; reads such as homework lists omit it.
 const sendingNotes = {
-  AI_NOT_CONFIGURED: ['Nothing was sent.', 'لم يتم إرسال أي شيء.'],
   AI_UNAVAILABLE: ['Retrying never sends twice.', 'إعادة المحاولة لا ترسل مرتين.'],
   AI_TIMEOUT: ['The alert may still go out. Retrying is safe and never sends twice.', 'قد يكون التنبيه في طريقه للإرسال. إعادة المحاولة آمنة ولا ترسل مرتين.'],
 };
