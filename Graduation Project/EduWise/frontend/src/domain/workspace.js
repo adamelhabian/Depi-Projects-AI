@@ -158,6 +158,31 @@ export function applyOperation(current, command, input, context) {
   return state;
 }
 
+// Stored source PDFs and exam-draft questions, shared by validation and the content commands.
+export const MAX_PDF_BYTES = 15 * 1024 * 1024;
+export const QUESTION_TYPES = ['mcq', 'true_false', 'short_answer', 'fill_blank', 'descriptive'];
+// Exam questions saved before typed questions existed are multiple choice.
+export const questionType = q => q?.type ?? 'mcq';
+// Uploaded PDFs live under uploads/<storage scope>/<owner id>/; the owner is the account that uploaded it.
+const UPLOAD_PATH = /^uploads\/(production|preview|local)\/([\w-]{1,64})\/[A-Za-z0-9][\w.-]{0,199}\.pdf$/;
+export const uploadPathOwner = path => (typeof path === 'string' && !path.includes('..') ? UPLOAD_PATH.exec(path)?.[2] : undefined);
+export const isStoredMaterial = m => (m?.storage === 'blob' || m?.storage === 'local') && m.status === 'ready';
+const stringPair = value => Array.isArray(value) && value.length === 2 && value.every(x => typeof x === 'string');
+function validMaterial(m) {
+  if (!stringPair(m.title) || !['uploading', 'processing', 'ready', 'failed'].includes(m.status)) return false;
+  if (m.storage === 'blob' || m.storage === 'local') return m.status === 'ready' && uploadPathOwner(m.path) === m.createdBy && m.path.startsWith('uploads/local/') === (m.storage === 'local') && Number.isSafeInteger(m.bytes) && m.bytes > 0 && m.bytes <= MAX_PDF_BYTES;
+  return m.status !== 'ready' || m.storage === 'demo-bank';
+}
+// Structure only: wording limits are enforced when questions are generated or edited.
+export function validExamQuestion(q) {
+  const type = questionType(q);
+  if (typeof q?.id !== 'string' || !QUESTION_TYPES.includes(type) || !stringPair(q.text)) return false;
+  if (q.marks !== undefined && !(Number.isInteger(q.marks) && q.marks >= 1 && q.marks <= 100)) return false;
+  if (type === 'mcq') return Array.isArray(q.choices) && q.choices.length === 4 && q.choices.every(c => typeof c?.id === 'string' && stringPair(c.label)) && new Set(q.choices.map(c => c.id)).size === 4 && q.choices.some(c => c.id === q.correctChoiceId) && (q.explanation === undefined || stringPair(q.explanation));
+  if (type === 'true_false') return typeof q.correct === 'boolean' && (q.answer === undefined || stringPair(q.answer));
+  return stringPair(q.answer);
+}
+
 // Persisted snapshots are untrusted input. Reject a broken graph instead of partly importing it.
 export function validateWorkspace(s) {
   requireRule(s?.schemaVersion === SCHEMA && Number.isSafeInteger(s.revision) && s.revision >= 0 && s.center?.id === 'nile' && s.center.timezone === 'Africa/Cairo', 'CORRUPT');
@@ -181,7 +206,7 @@ export function validateWorkspace(s) {
   for (const a of s.adjustments) requireRule(has('payments', a.paymentId) && Number.isSafeInteger(a.amountMinor) && a.amountMinor > 0 && ['refund', 'void'].includes(a.type) && typeof a.reason === 'string', 'CORRUPT');
   for (const p of s.payments) requireRule(s.adjustments.filter(a => a.paymentId === p.id).reduce((n, a) => n + a.amountMinor, 0) <= p.amountMinor, 'CORRUPT');
   for (const c of s.charges) requireRule(chargeBalance(s, c) >= 0, 'CORRUPT');
-  for (const m of s.materials) requireRule(Array.isArray(m.title) && m.title.length === 2 && m.title.every(n => typeof n === 'string') && ['uploading', 'processing', 'ready', 'failed'].includes(m.status) && (m.status !== 'ready' || m.storage === 'demo-bank'), 'CORRUPT');
+  for (const m of s.materials) requireRule(validMaterial(m), 'CORRUPT');
   const validInstant = value => typeof value === 'string' && !Number.isNaN(Date.parse(value));
   requireRule(validInstant(s.updatedAt), 'CORRUPT');
   for (const p of s.payments) requireRule(validInstant(p.createdAt) && typeof p.createdBy === 'string', 'CORRUPT');
@@ -192,7 +217,7 @@ export function validateWorkspace(s) {
     requireRule(['exam', 'essay', 'automation', 'lesson'].includes(d.kind) && ['draft', 'reviewed', 'approved', 'teacher-reviewed'].includes(d.status) && validInstant(d.createdAt) && typeof d.createdBy === 'string', 'CORRUPT');
     if (d.kind === 'exam') {
       requireRule(Array.isArray(d.title) && d.title.length === 2 && Array.isArray(d.questions) && d.questions.length > 0, 'CORRUPT');
-      for (const q of d.questions) requireRule(typeof q.id === 'string' && Array.isArray(q.text) && q.text.length === 2 && q.text.every(x => typeof x === 'string') && Array.isArray(q.choices) && q.choices.length === 4 && q.choices.every(c => typeof c.id === 'string' && Array.isArray(c.label) && c.label.length === 2 && c.label.every(x => typeof x === 'string')) && new Set(q.choices.map(c => c.id)).size === 4 && q.choices.some(c => c.id === q.correctChoiceId) && Array.isArray(q.explanation) && q.explanation.length === 2 && q.explanation.every(x => typeof x === 'string') && has('materials', q.citation?.materialId), 'CORRUPT');
+      for (const q of d.questions) requireRule(validExamQuestion(q) && has('materials', q.citation?.materialId), 'CORRUPT');
       requireRule(new Set(d.questions.map(q => q.id)).size === d.questions.length, 'CORRUPT');
     } else if (d.kind === 'automation') requireRule(Array.isArray(d.content) && d.content.length === 2 && d.content.every(x => typeof x === 'string') && has('automationRuns', d.runId) && d.delivery === 'unavailable', 'CORRUPT');
     else if (d.kind === 'essay') requireRule(typeof d.answer === 'string' && Array.isArray(d.suggestion) && d.suggestion.length === 3 && d.suggestion.every(x => Number.isInteger(x.score) && x.score >= 0 && x.score <= 1) && (!d.teacherOverride || (Array.isArray(d.teacherOverride.scores) && d.teacherOverride.scores.length === 3 && d.teacherOverride.scores.every(x => Number.isInteger(x) && x >= 0 && x <= 1))), 'CORRUPT');
