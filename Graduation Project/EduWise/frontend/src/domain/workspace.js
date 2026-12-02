@@ -164,10 +164,48 @@ export const alertDeliveryRank = Object.freeze({
 });
 
 export function validAlertDelivery({ status, eventId, rosterId }, draftId) {
-  if (typeof rosterId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(rosterId)) return false;
+  if (typeof status !== 'string' || typeof rosterId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(rosterId)) return false;
   if (status === 'not_needed' || status === 'no_guardian_link') return eventId === null;
   return Object.hasOwn(alertDeliveryRank, status)
     && typeof eventId === 'string' && /^alert-[\w-]{1,74}$/.test(eventId) && eventId === `alert-${draftId}`;
+}
+
+// Stored source PDFs and exam-draft questions, shared by validation and the content commands.
+export const MAX_PDF_BYTES = 15 * 1024 * 1024;
+export const QUESTION_TYPES = ['mcq', 'true_false', 'short_answer', 'fill_blank', 'descriptive'];
+// Exam questions saved before typed questions existed are multiple choice.
+export const questionType = q => q?.type === undefined ? 'mcq' : q.type;
+// Uploaded PDFs live under uploads/<storage scope>/<owner id>/; the owner is the account that uploaded it.
+const UPLOAD_PATH = /^uploads\/(production|preview|local)\/([\w-]{1,64})\/[A-Za-z0-9][\w.-]{0,199}\.pdf$/;
+export const uploadPathOwner = path => (typeof path === 'string' && !path.includes('..') ? UPLOAD_PATH.exec(path)?.[2] : undefined);
+export const isStoredMaterial = m => (m?.storage === 'blob' || m?.storage === 'local') && m.status === 'ready';
+const stringPair = value => Array.isArray(value) && value.length === 2 && value.every(x => typeof x === 'string');
+function validMaterial(m) {
+  if (!stringPair(m.title) || !['uploading', 'processing', 'ready', 'failed'].includes(m.status)) return false;
+  if (m.storage === 'blob' || m.storage === 'local') {
+    const owner = uploadPathOwner(m.path);
+    return m.status === 'ready' && Boolean(owner) && owner === m.createdBy
+      && m.path.startsWith('uploads/local/') === (m.storage === 'local')
+      && Number.isSafeInteger(m.bytes) && m.bytes > 0 && m.bytes <= MAX_PDF_BYTES
+      && (m.checksum === undefined || (typeof m.checksum === 'string' && /^[a-f0-9]{64}$/.test(m.checksum)));
+  }
+  return m.status !== 'ready' || m.storage === 'demo-bank';
+}
+export function validExamQuestion(q, rag = false) {
+  const type = questionType(q);
+  const pair = (value, max, required = true) => stringPair(value)
+    && (!rag || value.every(text => text.length <= max && (!required || text.trim().length > 0)));
+  if (typeof q?.id !== 'string' || !QUESTION_TYPES.includes(type) || !pair(q.text, 3000)) return false;
+  if (rag && (q.type === undefined || !q.id.trim())) return false;
+  if ((rag || q.marks !== undefined) && !(Number.isInteger(q.marks) && q.marks >= 1 && q.marks <= 100)) return false;
+  if (type === 'mcq') {
+    return Array.isArray(q.choices) && q.choices.length === 4
+      && q.choices.every(c => typeof c?.id === 'string' && pair(c.label, 1000))
+      && new Set(q.choices.map(c => c.id)).size === 4 && q.choices.some(c => c.id === q.correctChoiceId)
+      && (q.explanation === undefined || pair(q.explanation, 4000, false));
+  }
+  if (type === 'true_false') return typeof q.correct === 'boolean' && (q.answer === undefined || pair(q.answer, 4000, false));
+  return pair(q.answer, 4000);
 }
 
 // Persisted snapshots are untrusted input. Reject a broken graph instead of partly importing it.
@@ -193,7 +231,7 @@ export function validateWorkspace(s) {
   for (const a of s.adjustments) requireRule(has('payments', a.paymentId) && Number.isSafeInteger(a.amountMinor) && a.amountMinor > 0 && ['refund', 'void'].includes(a.type) && typeof a.reason === 'string', 'CORRUPT');
   for (const p of s.payments) requireRule(s.adjustments.filter(a => a.paymentId === p.id).reduce((n, a) => n + a.amountMinor, 0) <= p.amountMinor, 'CORRUPT');
   for (const c of s.charges) requireRule(chargeBalance(s, c) >= 0, 'CORRUPT');
-  for (const m of s.materials) requireRule(Array.isArray(m.title) && m.title.length === 2 && m.title.every(n => typeof n === 'string') && ['uploading', 'processing', 'ready', 'failed'].includes(m.status) && (m.status !== 'ready' || m.storage === 'demo-bank'), 'CORRUPT');
+  for (const m of s.materials) requireRule(validMaterial(m), 'CORRUPT');
   const validInstant = value => typeof value === 'string' && !Number.isNaN(Date.parse(value));
   requireRule(validInstant(s.updatedAt), 'CORRUPT');
   for (const p of s.payments) requireRule(validInstant(p.createdAt) && typeof p.createdBy === 'string', 'CORRUPT');
@@ -203,9 +241,16 @@ export function validateWorkspace(s) {
   for (const d of s.drafts) {
     requireRule(['exam', 'essay', 'automation', 'lesson'].includes(d.kind) && ['draft', 'reviewed', 'approved', 'teacher-reviewed'].includes(d.status) && validInstant(d.createdAt) && typeof d.createdBy === 'string', 'CORRUPT');
     if (d.kind === 'exam') {
-      requireRule(Array.isArray(d.title) && d.title.length === 2 && Array.isArray(d.questions) && d.questions.length > 0, 'CORRUPT');
-      for (const q of d.questions) requireRule(typeof q.id === 'string' && Array.isArray(q.text) && q.text.length === 2 && q.text.every(x => typeof x === 'string') && Array.isArray(q.choices) && q.choices.length === 4 && q.choices.every(c => typeof c.id === 'string' && Array.isArray(c.label) && c.label.length === 2 && c.label.every(x => typeof x === 'string')) && new Set(q.choices.map(c => c.id)).size === 4 && q.choices.some(c => c.id === q.correctChoiceId) && Array.isArray(q.explanation) && q.explanation.length === 2 && q.explanation.every(x => typeof x === 'string') && has('materials', q.citation?.materialId), 'CORRUPT');
+      const rag = d.provenance === 'rag';
+      requireRule(stringPair(d.title) && Array.isArray(d.questions) && d.questions.length > 0, 'CORRUPT');
+      for (const q of d.questions) requireRule(validExamQuestion(q, rag) && has('materials', q.citation?.materialId), 'CORRUPT');
       requireRule(new Set(d.questions.map(q => q.id)).size === d.questions.length, 'CORRUPT');
+      if (rag) {
+        const job = s.jobs.find(j => j.id === d.jobId && j.source === 'rag');
+        requireRule(d.editVersion === undefined || (Number.isSafeInteger(d.editVersion) && d.editVersion >= 0), 'CORRUPT');
+        requireRule(job?.status === 'succeeded' && job.draftId === d.id && job.createdBy === d.createdBy, 'CORRUPT');
+        requireRule(d.questions.every(q => q.citation.verification === 'rag' && q.citation.materialId === job.materialId), 'CORRUPT');
+      }
     } else if (d.kind === 'automation') {
       requireRule(Array.isArray(d.content) && d.content.length === 2 && d.content.every(x => typeof x === 'string') && has('automationRuns', d.runId) && d.delivery === 'unavailable', 'CORRUPT');
       if (d.alertDelivery !== undefined) {
