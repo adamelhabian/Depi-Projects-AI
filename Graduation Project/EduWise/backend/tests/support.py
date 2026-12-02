@@ -5,6 +5,7 @@ import uuid
 from dataclasses import dataclass
 
 PASSWORD = "Passw0rd-for-tests"
+ALLOWED_ORIGIN = "http://localhost:5173"  # the app under test gets CORS_ORIGINS=ALLOWED_ORIGIN
 
 
 @dataclass
@@ -29,12 +30,13 @@ class Classroom:
 
 
 def expect(response, status_code: int):
-    """Assert the status code and return the decoded JSON body (None if empty)."""
+    """Assert the status code and return the decoded JSON body (None if not JSON)."""
     assert response.status_code == status_code, (
         f"{response.request.method} {response.request.url.path} -> {response.status_code} "
         f"(expected {status_code}): {response.text}"
     )
-    return response.json() if response.content else None
+    is_json = response.headers.get("content-type", "").startswith("application/json")
+    return response.json() if response.content and is_json else None
 
 
 def unique_email(prefix: str) -> str:

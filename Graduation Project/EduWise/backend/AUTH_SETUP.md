@@ -33,6 +33,8 @@ Routers do not own business rules. Services validate ownership, apply business r
    ADMIN_EMAIL=admin@example.com
    ADMIN_PASSWORD=12345678
    ADMIN_FULL_NAME=System Administrator
+   # Browser origins allowed by CORS (comma-separated). Defaults to the Vite dev server.
+   CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
    ```
 
    Generate `SECRET_KEY` with:

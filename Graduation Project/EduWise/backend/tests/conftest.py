@@ -15,14 +15,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from support import Actor, build_classroom, login, register_teacher
+from support import ALLOWED_ORIGIN, Actor, build_classroom, login, register_teacher
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 TEST_DB_ENV = Path(__file__).with_name("test-db.env")
 
 ADMIN_EMAIL = "admin@example.com"
 ADMIN_PASSWORD = "Admin-Passw0rd-for-tests"
-ALLOWED_ORIGIN = "http://localhost:5173"
 
 
 def _read_env_file(path: Path) -> dict[str, str]:
