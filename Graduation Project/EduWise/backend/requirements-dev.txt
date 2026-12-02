@@ -1,0 +1,4 @@
+-r requirements.txt
+# Test-only dependencies (see tests/README.md).
+pytest==9.2.0
+httpx==0.29.0
