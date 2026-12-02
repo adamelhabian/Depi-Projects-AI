@@ -4,7 +4,12 @@ from uuid import UUID
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=1)
+
+
+class LoginForm(BaseModel):
+    username: str = Field(min_length=1, description="Your account email")
+    password: str = Field(min_length=1)
 
 
 class TokenResponse(BaseModel):

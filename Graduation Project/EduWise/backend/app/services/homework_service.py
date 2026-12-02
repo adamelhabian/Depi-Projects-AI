@@ -1,8 +1,10 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
+from app.models.grade_record import GradeRecord
 from app.models.homework_assignment import HomeworkAssignment
 from app.models.study_group import StudyGroup
 from app.schemas.domain import HomeworkCreate, HomeworkUpdate
+from app.services.common import commit_or_rollback, get_owned_assessment_for_update, require_marks_cover_grades
 
 def create_homework(db: Session, teacher_id, group_id, data: HomeworkCreate):
     group=db.query(StudyGroup).filter_by(id=group_id,teacher_id=teacher_id).first()
@@ -15,8 +17,15 @@ def list_homework(db: Session, teacher_id, group_id=None):
     if group_id: q=q.filter(HomeworkAssignment.study_group_id==group_id)
     return q.all()
 def update_homework(db: Session, teacher_id, homework_id, data: HomeworkUpdate):
-    obj=db.query(HomeworkAssignment).join(StudyGroup).filter(HomeworkAssignment.id==homework_id,StudyGroup.teacher_id==teacher_id).first()
-    if not obj: raise HTTPException(404,"Homework not found")
-    for k,v in data.model_dump(exclude_unset=True).items(): setattr(obj,k,v)
-    try: db.commit(); db.refresh(obj); return obj
-    except Exception: db.rollback(); raise
+    homework = get_owned_assessment_for_update(
+        db, HomeworkAssignment, homework_id, teacher_id, missing_detail="Homework not found",
+    )
+    values = data.model_dump(exclude_unset=True)
+    maximum = values.get("max_marks")
+    if maximum is not None:
+        require_marks_cover_grades(db, GradeRecord.homework_id, homework.id, maximum)
+    for field, value in values.items():
+        setattr(homework, field, value)
+    commit_or_rollback(db)
+    db.refresh(homework)
+    return homework

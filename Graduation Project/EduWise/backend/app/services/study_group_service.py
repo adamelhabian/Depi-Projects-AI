@@ -1,9 +1,8 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.models.study_group import StudyGroup
-from app.models.student import Student
-from app.models.teacher import Teacher
 from app.schemas.domain import GroupCreate, GroupUpdate
+from app.services.student_service import require_active_student
 
 def create_group(db: Session, teacher_id, data: GroupCreate):
     obj=StudyGroup(**data.model_dump(), teacher_id=teacher_id); db.add(obj)
@@ -22,8 +21,7 @@ def update_group(db: Session, teacher_id, group_id, data: GroupUpdate):
     except Exception: db.rollback(); raise
 def add_student(db: Session, teacher_id, group_id, student_id):
     group=get_group(db,teacher_id,group_id)
-    student=db.query(Student).join(Student.teachers).filter(Student.id==student_id, Teacher.id==teacher_id).first()
-    if not student: raise HTTPException(404,"Student not found under this teacher")
+    student = require_active_student(db, teacher_id, student_id)
     if student in group.students: raise HTTPException(409,"Student is already in this group")
     if len(group.students)>=group.max_students: raise HTTPException(409,"Study group is full")
     group.students.append(student)

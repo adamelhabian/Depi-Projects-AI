@@ -14,7 +14,7 @@ def register_teacher(db: Session, data: TeacherRegister):
         raise HTTPException(status_code=409, detail="Email is already registered")
     user = User(full_name=data.full_name.strip(), email=email,
                 password_hash=hash_password(data.password), role=UserRole.TEACHER,
-                is_active=True)
+                is_active=False)
     try:
         db.add(user)
         db.flush()

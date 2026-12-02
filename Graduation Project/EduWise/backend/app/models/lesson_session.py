@@ -5,7 +5,6 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     Enum as SQLAlchemyEnum,
     ForeignKey,
     String,
@@ -14,6 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.database.types import UTCDateTime
 from app.models.enums import SessionStatus
 
 
@@ -37,11 +37,11 @@ class LessonSession(Base):
     # start_time and end_time include both date and time;
     # a separate session_date would duplicate this information.
     start_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        UTCDateTime, nullable=False
     )
 
     end_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        UTCDateTime, nullable=False
     )
 
     topic: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -11,8 +11,8 @@ Routers do not own business rules. Services validate ownership, apply business r
 ## Accounts and roles
 
 - **Admin:** created only by `python -m app.database.seed`. Admin does not create Teacher accounts in this workflow.
-- **Teacher:** public self-registration at `POST /teachers/register`. The service creates the `User` and `Teacher` profile in one transaction.
-- **Secretary:** created only by an authenticated Teacher at `POST /secretaries/`. The service derives the owning `teacher_id` from the authenticated Teacher; clients cannot choose another Teacher.
+- **Teacher** accounts are created through public self-registration at `POST /teachers/register`. The service creates an inactive `User` and its `Teacher` profile in one transaction.
+- **Secretary** accounts are created by an authenticated Teacher at `POST /secretaries/`. The service derives the owning `teacher_id` from the authenticated Teacher.
 - **Secretary permissions:** initially empty. The Teacher explicitly grants module permissions through `PATCH /secretaries/{secretary_id}/permissions`.
 
 ## Setup
@@ -31,7 +31,7 @@ Routers do not own business rules. Services validate ownership, apply business r
    JWT_ALGORITHM=HS256
    ACCESS_TOKEN_EXPIRE_MINUTES=30
    ADMIN_EMAIL=admin@example.com
-   ADMIN_PASSWORD=12345678
+   ADMIN_PASSWORD=replace-with-a-strong-password
    ADMIN_FULL_NAME=System Administrator
    # Browser origins allowed by CORS (comma-separated). Defaults to the Vite dev server.
    CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
@@ -45,7 +45,7 @@ Routers do not own business rules. Services validate ownership, apply business r
 
    The API refuses to start without a `SECRET_KEY`, with the `.env.example` placeholder, or with a key shorter than 32 characters.
 
-   The supplied Admin password is for local development only. Change it before deployment. Never commit `.env`.
+   Set the local Admin password before seeding. Keep `.env` out of Git.
 
 3. Apply the existing schema migration:
 
@@ -71,20 +71,18 @@ Routers do not own business rules. Services validate ownership, apply business r
 
 ## Login and Swagger
 
-`POST /auth/login` accepts only two form fields:
+`POST /auth/login` accepts JSON with `email` and `password`. In Swagger, choose `application/x-www-form-urlencoded` and enter the email in `username` and the account password in `password`. Multipart form clients can send the same fields.
 
-- `username`: account email
-- `password`: account password
-
-The response contains `access_token`. Click **Authorize** in Swagger and paste the token. The protected endpoints use HTTP Bearer JWT authentication.
+The response contains `access_token` and `token_type`. Click **Authorize** in Swagger and paste the token. The protected endpoints use HTTP Bearer JWT authentication.
 
 ## Teacher onboarding flow
 
-1. `POST /teachers/register` — public Teacher registration; no Admin token.
-2. `POST /auth/login` — login with the Teacher email and password.
-3. Click **Authorize** and use the returned JWT.
-4. `POST /secretaries/` — create a Secretary account owned by this Teacher.
-5. `PATCH /secretaries/{secretary_id}/permissions` — grant specific module permissions.
+1. Register the Teacher using `POST /teachers/register`. The response includes the new account ID and `is_active: false`.
+2. Log in as the Admin. Use `GET /admin/users` to locate the account and `PATCH /admin/teachers/{teacher_id}/activate` to approve it.
+3. Log in as the Teacher and authorize with the returned JWT.
+4. Create a Secretary using `POST /secretaries/` and grant module permissions using `PATCH /secretaries/{secretary_id}/permissions`.
+
+An Admin can disable a Teacher account using `PATCH /admin/teachers/{teacher_id}/deactivate`. While inactive, the Teacher cannot log in and protected requests using an issued JWT return 401.
 
 ## Authorization rules
 
@@ -97,4 +95,4 @@ The response contains `access_token`. Click **Authorize** in Swagger and paste t
 
 ## JWT/logout limitation
 
-Access tokens are stateless. `POST /auth/logout` is a client-side logout: discard the token. A copied token remains valid until its expiry or until the user's account is deactivated. A token blacklist/refresh-token workflow is not part of this version.
+Access tokens are stateless. On `POST /auth/logout`, discard the token on the client. Protected requests validate expiry and the current account status, so a token that has yet to expire can be used if its account is active again.

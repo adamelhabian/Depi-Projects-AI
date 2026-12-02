@@ -5,7 +5,6 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    DateTime,
     Enum as SQLAlchemyEnum,
     ForeignKey,
     Numeric,
@@ -14,6 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.database.types import UTCDateTime
 from app.models.enums import ExamType
 
 
@@ -33,7 +33,7 @@ class Exam(Base):
     )
 
     exam_date: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        UTCDateTime, nullable=False
     )
 
     total_marks: Mapped[Decimal] = mapped_column(
