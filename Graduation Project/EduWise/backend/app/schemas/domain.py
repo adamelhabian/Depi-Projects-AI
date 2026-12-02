@@ -80,6 +80,8 @@ class FeePolicyOut(ORMModel):
     id: UUID; name: str; policy_type: FeePolicyType; amount: Decimal; description: str | None; teacher_id: UUID
 class FeeAssignmentCreate(BaseModel):
     custom_amount: PositiveDecimal | None = None
+class FeeAssignmentOut(ORMModel):
+    id: UUID; student_id: UUID; fee_policy_id: UUID; assigned_at: datetime; custom_amount: Decimal | None; is_active: bool
 
 class PaymentCreate(BaseModel):
     student_id: UUID; amount: PositiveDecimal; payment_method: PaymentMethod; status: PaymentStatus = PaymentStatus.PAID; reference: str | None = Field(default=None, max_length=100)

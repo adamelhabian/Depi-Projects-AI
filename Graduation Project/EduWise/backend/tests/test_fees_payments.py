@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from support import create_payment, create_policy, create_secretary, create_student, expect
 
 
@@ -26,8 +24,10 @@ def test_assign_a_fee_policy_once(client, teacher):
     path = f"/fee-policies/{policy['id']}/students/{student['id']}"
     assignment = expect(client.post(path, headers=teacher.headers, json={"custom_amount": "400.00"}), 201)
     assert assignment["student_id"] == student["id"] and assignment["fee_policy_id"] == policy["id"]
-    assert Decimal(str(assignment["custom_amount"])) == Decimal("400.00")
-    assert assignment["is_active"] is True
+    # Money is a decimal string everywhere, like the other endpoints.
+    assert assignment["custom_amount"] == "400.00"
+    assert assignment["is_active"] is True and assignment["assigned_at"]
+    assert set(assignment) == {"id", "student_id", "fee_policy_id", "assigned_at", "custom_amount", "is_active"}
     expect(client.post(path, headers=teacher.headers, json={}), 409)
 
 
