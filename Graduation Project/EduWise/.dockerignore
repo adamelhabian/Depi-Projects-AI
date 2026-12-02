@@ -1,0 +1,12 @@
+.venv
+.env
+.env.*
+.pytest_cache
+.pytest_temp
+**/__pycache__
+frontend
+data
+tests
+var
+*.ogg
+*.md

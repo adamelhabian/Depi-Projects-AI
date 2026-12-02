@@ -3,35 +3,137 @@
 
 import json
 import time
+from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-from config.settings import RAGSettings, settings
-from rag.embeddings.embedder import TextEmbedder
-from rag.evaluation.generation_metrics import measure_complexity
-from rag.evaluation.retrieval_metrics import evaluate_retrieval_context
-from rag.export.pdf_generator import format_exam_paper, generate_pdf_exam
-from rag.generation.exam_generator import ExamGenerator
-from rag.generation.llm_client import GroqLLMClient
-from rag.ingestion.chunker import split_text_into_chunks
-from rag.ingestion.pdf_loader import load_pdf_pages
-from rag.ingestion.text_cleaner import clean_pages
-from rag.retrieval.semantic_retriever import SemanticRetriever
-from rag.vector_store.faiss_store import FaissVectorStore
-from hashlib import sha256
+import pymupdf
+
+from src.config.settings import RAGSettings, settings
+from src.rag.embeddings.embedder import TextEmbedder
+from src.rag.evaluation.generation_metrics import measure_complexity
+from src.rag.evaluation.retrieval_metrics import summarize_retrieval
+from src.rag.export.pdf_generator import format_exam_paper, generate_pdf_exam
+from src.rag.generation.exam_generator import ExamGenerator
+from src.rag.generation.llm_client import GroqLLMClient
+from src.rag.ingestion.chunker import split_text_into_chunks
+from src.rag.ingestion.pdf_loader import load_pdf_pages
+from src.rag.ingestion.text_cleaner import clean_pages
+from src.rag.retrieval.semantic_retriever import SemanticRetriever, join_hits
+from src.rag.vector_store.faiss_store import FaissVectorStore
 
 
-def run_exam_pipeline(
+class DocumentError(ValueError):
+    """The PDF itself cannot be used; `code` says why."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _index_name(pdf_file: Path, cfg: RAGSettings) -> str:
+    file_hash = sha256()
+
+    with pdf_file.open("rb") as file:
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            file_hash.update(block)
+
+    file_hash.update(
+        (
+            f"{cfg.embedding_model}_"
+            f"{cfg.embedding_dimension}_"
+            f"{cfg.chunk_size}_"
+            f"{cfg.chunk_overlap}"
+        ).encode()
+    )
+
+    # The name depends only on the file content, so the same PDF reuses its
+    # cached index whatever it was called when it was uploaded.
+    return f"doc_{file_hash.hexdigest()[:24]}"
+
+
+def prepare_vector_store(
     pdf_path: str | Path,
-    subject: str = "Study Material",
+    embedder: TextEmbedder,
+    cfg: RAGSettings = settings,
+    max_chunks: int | None = None,
+) -> FaissVectorStore:
+    """Load the cached FAISS index for this PDF, or build and save it."""
+
+    pdf_file = Path(pdf_path)
+
+    if not pdf_file.is_file():
+        raise FileNotFoundError(f"PDF file not found: {pdf_path}")
+
+    index_name = _index_name(pdf_file, cfg)
+    index_dir = cfg.vector_indexes_dir
+
+    if (index_dir / f"{index_name}.faiss").exists() and (index_dir / f"{index_name}.json").exists():
+        return FaissVectorStore.load(index_name, index_dir=index_dir)
+
+    try:
+        raw_pages = load_pdf_pages(pdf_file)
+    except (pymupdf.FileDataError, RuntimeError) as error:
+        raise DocumentError("PDF_INVALID", "The file could not be opened as a PDF.") from error
+
+    try:
+        cleaned_text = clean_pages(raw_pages)
+    except ValueError as error:
+        raise DocumentError("PDF_NO_TEXT", str(error)) from error
+
+    chunks = split_text_into_chunks(
+        cleaned_text,
+        chunk_size=cfg.chunk_size,
+        chunk_overlap=cfg.chunk_overlap,
+    )
+
+    if not chunks:
+        raise DocumentError("PDF_NO_TEXT", "No text chunks were extracted from the PDF.")
+
+    if max_chunks is not None and len(chunks) > max_chunks:
+        raise DocumentError(
+            "PDF_TOO_LONG",
+            f"The PDF produced {len(chunks)} text chunks; the limit is {max_chunks}.",
+        )
+
+    chunk_vectors = embedder.encode(chunks)
+
+    vector_store = FaissVectorStore(dimension=chunk_vectors.shape[1])
+    vector_store.add(chunk_vectors, chunks)
+    vector_store.save(index_name, index_dir=index_dir)
+
+    return vector_store
+
+
+def _english_view(sections: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """Readability metrics are English-only, so bilingual questions use their English text."""
+    view: dict[str, list[dict]] = {}
+    for q_type, questions in sections.items():
+        view[q_type] = [
+            {**q, "question": q["question"].get("en", "")}
+            if isinstance(q.get("question"), dict)
+            else q
+            for q in questions
+        ]
+    return view
+
+
+def generate_exam(
+    pdf_path: str | Path,
     difficulty: str | None = None,
     question_types: list[str] | None = None,
     questions_per_type: int | None = None,
     cfg: RAGSettings = settings,
     rate_limit_sleep: float = 1.0,
+    bilingual: bool = False,
+    max_chunks: int | None = None,
+    embedder: TextEmbedder | None = None,
+    llm_client: GroqLLMClient | None = None,
 ) -> dict[str, Any]:
+    """Run retrieval and generation only, without writing any exam files."""
 
-    # Validate configuration
     cfg.validate()
 
     active_difficulty = (
@@ -52,84 +154,20 @@ def run_exam_pipeline(
     if active_count <= 0:
         raise ValueError("Questions per type must be positive.")
 
-    # 1. Initialize Embedder
-    pdf_file = Path(pdf_path)
+    embedder = embedder or TextEmbedder(model_name=cfg.embedding_model)
 
-    if not pdf_file.is_file():
-        raise FileNotFoundError(f"PDF file not found: {pdf_path}")
-
-    embedder = TextEmbedder(model_name=cfg.embedding_model)
-
-    # 2. Generate Unique Index Name
-    file_hash = sha256()
-
-    with pdf_file.open("rb") as file:
-        for block in iter(lambda: file.read(1024 * 1024), b""):
-            file_hash.update(block)
-
-    file_hash.update(
-        (
-            f"{cfg.embedding_model}_"
-            f"{cfg.embedding_dimension}_"
-            f"{cfg.chunk_size}_"
-            f"{cfg.chunk_overlap}"
-        ).encode()
+    vector_store = prepare_vector_store(
+        pdf_path, embedder=embedder, cfg=cfg, max_chunks=max_chunks
     )
-
-    index_name = f"{pdf_file.stem}_{file_hash.hexdigest()[:16]}"
-
-    index_dir = cfg.vector_indexes_dir
-    index_path = index_dir / f"{index_name}.faiss"
-    texts_path = index_dir / f"{index_name}.json"
-
-    # 3. Load Existing Index or Create a New One
-    if index_path.exists() and texts_path.exists():
-
-        print("Loading existing FAISS index...")
-
-        vector_store = FaissVectorStore.load(index_name)
-
-    else:
-        print("Creating a new FAISS index...")
-
-        # Ingestion & Chunking
-        raw_pages = load_pdf_pages(pdf_path)
-        cleaned_text = clean_pages(raw_pages)
-
-        chunks = split_text_into_chunks(
-            cleaned_text,
-            chunk_size=cfg.chunk_size,
-            chunk_overlap=cfg.chunk_overlap,
-        )
-
-        if not chunks:
-            raise ValueError("No text chunks were extracted from the PDF.")
-
-        # Generate Embeddings
-        chunk_vectors = embedder.encode(chunks)
-
-        vector_store = FaissVectorStore(
-            dimension=chunk_vectors.shape[1]
-        )
-
-        vector_store.add(chunk_vectors, chunks)
-
-        # Save FAISS Index
-        vector_store.save(index_name)
-
     chunks_count = vector_store._index.ntotal
 
-    # 3. Semantic Retrieval
     semantic_retriever = SemanticRetriever(
         vector_store=vector_store,
         embedder=embedder,
     )
 
-    # 4. LLM Client & Question Generator
-    llm_client = GroqLLMClient()
-
     generator = ExamGenerator(
-        llm_client=llm_client,
+        llm_client=llm_client or GroqLLMClient(),
         marks_per_type=cfg.marks_per_type,
     )
 
@@ -143,44 +181,71 @@ def run_exam_pipeline(
             "main concepts, definitions, and key topics"
         )
 
-        # Retrieve relevant context using semantic search
-        rag_context = semantic_retriever.retrieve(
+        # One retrieval call serves both the context and its metrics.
+        hits = semantic_retriever.retrieve_hits(
             query=query,
             top_k=cfg.top_k_chunks,
         )
+        retrieval_metrics[q_type] = summarize_retrieval(query, hits)
 
-        # Evaluate retrieval performance
-        retrieval_metrics[q_type] = evaluate_retrieval_context(
-            query=query,
-            vector_store=vector_store,
-            embedder=embedder,
-            top_k=cfg.top_k_chunks,
-        )
-
-        # Generate questions
         rag_results[q_type] = generator.generate_for_type(
-            context=rag_context,
+            context=join_hits(hits),
             q_type=q_type,
             difficulty=active_difficulty,
             count=active_count,
+            bilingual=bilingual,
         )["questions"]
 
         if rate_limit_sleep > 0 and index < len(active_types) - 1:
             time.sleep(rate_limit_sleep)
 
-    # 5. Evaluation
     metrics = {
         "retrieval": retrieval_metrics,
         "generation_complexity": measure_complexity(
-            {"sections": rag_results}
+            {"sections": _english_view(rag_results)}
         ),
     }
 
-    # 6. Export TXT, JSON & PDF
+    return {
+        "difficulty": active_difficulty,
+        "question_types": list(active_types),
+        "questions_per_type": active_count,
+        "chunks_count": chunks_count,
+        "rag_results": rag_results,
+        "metrics": metrics,
+    }
+
+
+def run_exam_pipeline(
+    pdf_path: str | Path,
+    subject: str = "Study Material",
+    difficulty: str | None = None,
+    question_types: list[str] | None = None,
+    questions_per_type: int | None = None,
+    cfg: RAGSettings = settings,
+    rate_limit_sleep: float = 1.0,
+) -> dict[str, Any]:
+    """Generate an exam and export it as TXT, JSON and PDF files."""
+
+    exam = generate_exam(
+        pdf_path,
+        difficulty=difficulty,
+        question_types=question_types,
+        questions_per_type=questions_per_type,
+        cfg=cfg,
+        rate_limit_sleep=rate_limit_sleep,
+    )
+    active_difficulty = exam["difficulty"]
+    rag_results = exam["rag_results"]
+    metrics = exam["metrics"]
+
     out_dir = Path(cfg.generated_exams_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    # Every run gets its own file names, so two runs never overwrite each other.
     diff_slug = active_difficulty.lower().replace(" ", "_")
+    run_id = f"{datetime.now(timezone.utc):%Y%m%d_%H%M%S}_{uuid4().hex[:6]}"
+    stem = f"exam_paper_RAG_{diff_slug}_{run_id}"
 
     rag_text = format_exam_paper(
         sections=rag_results,
@@ -191,17 +256,15 @@ def run_exam_pipeline(
         model_name=cfg.groq_model,
     )
 
-    rag_txt_path = out_dir / f"exam_paper_RAG_{diff_slug}.txt"
-    json_path = out_dir / "raw_results.json"
-    rag_pdf_path = out_dir / f"exam_paper_RAG_{diff_slug}.pdf"
+    rag_txt_path = out_dir / f"{stem}.txt"
+    json_path = out_dir / f"raw_results_{run_id}.json"
+    rag_pdf_path = out_dir / f"{stem}.pdf"
 
-    # Save TXT
     rag_txt_path.write_text(
         rag_text,
         encoding="utf-8",
     )
 
-    # Save JSON
     json_path.write_text(
         json.dumps(
             {
@@ -217,7 +280,6 @@ def run_exam_pipeline(
         encoding="utf-8",
     )
 
-    # Generate PDF
     generate_pdf_exam(
         sections=rag_results,
         difficulty=active_difficulty,
@@ -228,7 +290,7 @@ def run_exam_pipeline(
     )
 
     return {
-        "chunks_count": chunks_count,
+        "chunks_count": exam["chunks_count"],
         "rag_results": rag_results,
         "metrics": metrics,
         "files": {

@@ -24,3 +24,4 @@ fastapi==0.165.0
 uvicorn==0.54.0
 requests==2.34.2
 httpx==0.28.1
+python-multipart==0.0.34

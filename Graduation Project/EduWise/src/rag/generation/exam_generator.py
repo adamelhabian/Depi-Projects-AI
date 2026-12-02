@@ -3,12 +3,12 @@ import json
 import logging
 import re
 
-from rag.generation.llm_client import GroqLLMClient
-from rag.generation.prompt import (
+from src.rag.generation.llm_client import GroqLLMClient
+from src.rag.generation.prompt import (
     DEFAULT_MARKS_PER_TYPE,
     build_generation_prompts,
 )
-from rag.validation.exam_validator import validate_questions
+from src.rag.validation.exam_validator import validate_questions
 
 
 logger = logging.getLogger(__name__)
@@ -29,8 +29,11 @@ def _strip_markdown_fences(raw_text: str) -> str:
     return cleaned.strip()
 
 
-def _normalize_question(question: str) -> str:
-    return re.sub(r"\s+", " ", question.strip().lower())
+def _normalize_question(question) -> str:
+    # Bilingual questions are deduplicated by their English text.
+    if isinstance(question, dict):
+        question = question.get("en", "")
+    return re.sub(r"\s+", " ", str(question).strip().lower())
 
 
 class ExamGenerator:
@@ -57,6 +60,7 @@ class ExamGenerator:
         q_type: str,
         difficulty: str,
         count: int,
+        bilingual: bool = False,
     ) -> dict[str, list[dict]]:
 
         if not context or not context.strip():
@@ -83,12 +87,15 @@ class ExamGenerator:
                 difficulty=difficulty,
                 count=needed,
                 marks=correct_marks,
+                bilingual=bilingual,
             )
 
             try:
                 raw_response = self.llm_client.generate_json_response(
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
+                    # Two languages roughly double the output length.
+                    max_tokens=6000 if bilingual else 2500,
                 )
 
                 parsed = json.loads(
@@ -114,12 +121,14 @@ class ExamGenerator:
 
                     if q_type != "MCQ":
                         item.pop("options", None)
+                        item.pop("correct_option", None)
 
                     prepared_batch.append(item)
 
                 validation = validate_questions(
                     prepared_batch,
                     q_type=q_type,
+                    bilingual=bilingual,
                 )
 
                 for question in validation.valid_questions:
