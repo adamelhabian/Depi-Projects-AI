@@ -5,6 +5,7 @@
 .pytest_temp
 **/__pycache__
 frontend
+backend
 data
 tests
 var
