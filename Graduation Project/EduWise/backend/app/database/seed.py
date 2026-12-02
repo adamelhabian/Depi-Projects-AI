@@ -11,7 +11,7 @@ from app.models.user import User
 
 load_dotenv()
 
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "minaelhamem@gmail.com").strip().lower()
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@example.com").strip().lower()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "12345678")
 ADMIN_FULL_NAME = os.getenv("ADMIN_FULL_NAME", "System Administrator")
 

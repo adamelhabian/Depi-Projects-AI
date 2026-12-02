@@ -5,7 +5,7 @@
 
 ## First run
 1. Copy `.env.example` to `.env`.
-2. Replace `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `SECRET_KEY`, and `ADMIN_PASSWORD` with strong values.
+2. Replace `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `SECRET_KEY`, and `ADMIN_PASSWORD` with strong values. Generate `SECRET_KEY` with `python -c "import secrets;print(secrets.token_urlsafe(48))"`; the API refuses to start with the placeholder or a key shorter than 32 characters.
 3. From this directory, run:
 
    ```bash

@@ -10,5 +10,8 @@ ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
 
 if not DATABASE_URL:
     raise ValueError("DATABASE_URL is not configured in .env")
-if not SECRET_KEY or SECRET_KEY == "your-long-random-secret-key":
-    raise ValueError("Set a strong, random SECRET_KEY in .env before starting the API")
+if not SECRET_KEY or SECRET_KEY == "your-long-random-secret-key" or len(SECRET_KEY) < 32:
+    raise ValueError(
+        "Set a strong, random SECRET_KEY (at least 32 characters) in .env before starting the API: "
+        'python -c "import secrets;print(secrets.token_urlsafe(48))"'
+    )

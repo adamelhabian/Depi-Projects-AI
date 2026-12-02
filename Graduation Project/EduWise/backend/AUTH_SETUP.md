@@ -27,13 +27,21 @@ Routers do not own business rules. Services validate ownership, apply business r
 
    ```env
    DATABASE_URL=mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE
-   SECRET_KEY=replace-with-a-long-random-secret
+   SECRET_KEY=paste-the-generated-key-here
    JWT_ALGORITHM=HS256
    ACCESS_TOKEN_EXPIRE_MINUTES=30
-   ADMIN_EMAIL=minaelhamem@gmail.com
+   ADMIN_EMAIL=admin@example.com
    ADMIN_PASSWORD=12345678
    ADMIN_FULL_NAME=System Administrator
    ```
+
+   Generate `SECRET_KEY` with:
+
+   ```bash
+   python -c "import secrets;print(secrets.token_urlsafe(48))"
+   ```
+
+   The API refuses to start without a `SECRET_KEY`, with the `.env.example` placeholder, or with a key shorter than 32 characters.
 
    The supplied Admin password is for local development only. Change it before deployment. Never commit `.env`.
 
