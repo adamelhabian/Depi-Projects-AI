@@ -70,21 +70,23 @@ function generatedQuestion(raw, type) {
   return answer ? { type, marks, text, answer } : null;
 }
 /** Converts the AI API's exam result to draft questions. Malformed items count as shortfalls. */
-export function ragResultQuestions(result) {
-  const questions = [], shortfalls = {}, counts = {};
-  const miss = (type, n) => { if (n > 0) shortfalls[type] = Math.min(RAG_MAX_PER_TYPE, (shortfalls[type] ?? 0) + n); };
-  if (!result || typeof result !== 'object' || !Array.isArray(result.sections)) return { questions, shortfalls };
-  const reported = result.shortfalls && typeof result.shortfalls === 'object' ? result.shortfalls : {};
-  for (const [type, missing] of Object.entries(reported)) if (QUESTION_TYPES.includes(type) && Number.isInteger(missing)) miss(type, missing);
-  for (const section of result.sections) {
-    if (!QUESTION_TYPES.includes(section?.type) || !Array.isArray(section.questions)) continue;
-    for (const raw of section.questions) {
-      if ((counts[section.type] ?? 0) >= RAG_MAX_PER_TYPE) break;
-      const question = generatedQuestion(raw, section.type);
-      if (!question) { miss(section.type, 1); continue; }
-      counts[section.type] = (counts[section.type] ?? 0) + 1;
-      questions.push({ id: `question-${questions.length + 1}`, ...question });
+export function ragResultQuestions(result, { questionTypes, count }) {
+  const questions = [], shortfalls = {};
+  const sections = Array.isArray(result?.sections) ? result.sections : [];
+  for (const type of questionTypes) {
+    let accepted = 0;
+    for (const section of sections) {
+      if (section?.type !== type || !Array.isArray(section.questions)) continue;
+      for (const raw of section.questions) {
+        if (accepted === count) break;
+        if (raw?.type !== type) continue;
+        const question = generatedQuestion(raw, type);
+        if (!question) continue;
+        questions.push({ id: `question-${questions.length + 1}`, ...question });
+        accepted++;
+      }
     }
+    if (accepted < count) shortfalls[type] = count - accepted;
   }
   return { questions, shortfalls };
 }
@@ -94,8 +96,9 @@ function editedQuestion(stored, q) {
   const type = questionType(stored);
   const edited = { id: stored.id, ...(stored.type !== undefined && { type: stored.type }), text: [...q.text] };
   if (q.marks !== undefined || stored.marks !== undefined) {
-    requireRule(validMarks(q.marks ?? stored.marks));
-    edited.marks = q.marks ?? stored.marks;
+    const marks = q.marks === undefined ? stored.marks : q.marks;
+    requireRule(validMarks(marks));
+    edited.marks = marks;
   }
   if (type === 'mcq') {
     const ids = stored.choices.map(c => c.id);
@@ -132,7 +135,13 @@ export function applyContent(current, command, input, context) {
   const s = structuredClone(current), { id, now, role } = context;
   const actor = resolveActor(s, role, context.actorId);
   const draft = () => { const d = s.drafts.find(x => x.id === input.draftId); requireRule(d, 'NOT_FOUND'); requireRule(role === 'admin' || d.createdBy === actor.id, 'FORBIDDEN'); return d; };
-  const ragJob = () => { const j = s.jobs.find(x => x.id === input.jobId && x.source === 'rag'); requireRule(j, 'NOT_FOUND'); requireRule(role === 'admin' || j.createdBy === actor.id, 'FORBIDDEN'); requireRule(j.status === 'running', 'JOB_FINISHED'); return j; };
+  const ragJob = (...statuses) => {
+    const j = s.jobs.find(x => x.id === input.jobId && x.source === 'rag');
+    requireRule(j, 'NOT_FOUND');
+    requireRule(role === 'admin' || j.createdBy === actor.id, 'FORBIDDEN');
+    requireRule(statuses.includes(j.status), 'JOB_FINISHED');
+    return j;
+  };
   const requestKey = list => {
     if (input.requestKey === undefined) return {};
     requireRule(typeof input.requestKey === 'string' && REQUEST_KEY.test(input.requestKey));
@@ -154,7 +163,8 @@ export function applyContent(current, command, input, context) {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     requireRule(Number.isSafeInteger(input.size) && input.size > 0 && input.size <= MAX_PDF_BYTES && name.length <= 200 && /\.pdf$/i.test(name), 'PDF_LIMIT');
     requireRule([input.subject, input.grade].every(x => typeof x === 'string' && x.trim() && x.length <= 40));
-    s.materials.unshift({ id, title: [name, name], subtitle: ['Uploaded PDF', 'ملف PDF مرفوع'], pages: null, type: 'PDF', date: calendarDate(new Date(now)), cover: 'sand', source: 'uploaded', bytes: input.size, storage: input.storage, path: input.path, status: 'ready', failure: null, subject: input.subject.trim(), grade: input.grade.trim(), topic: '', citationType: 'rag', createdAt: now, createdBy: actor.id, ...requestKey(s.materials) });
+    requireRule(input.checksum === undefined || (typeof input.checksum === 'string' && /^[a-f0-9]{64}$/.test(input.checksum)));
+    s.materials.unshift({ id, title: [name, name], subtitle: ['Uploaded PDF', 'ملف PDF مرفوع'], pages: null, type: 'PDF', date: calendarDate(new Date(now)), cover: 'sand', source: 'uploaded', bytes: input.size, storage: input.storage, path: input.path, ...(input.checksum && { checksum: input.checksum }), status: 'ready', failure: null, subject: input.subject.trim(), grade: input.grade.trim(), topic: '', citationType: 'rag', createdAt: now, createdBy: actor.id, ...requestKey(s.materials) });
   } else if (command === 'content.generate') {
     let questions, failure;
     try { questions = buildQuestions(s, input); } catch (error) { failure = error.code || 'VALIDATION'; }
@@ -164,16 +174,22 @@ export function applyContent(current, command, input, context) {
   } else if (command === 'content.rag.start') {
     serverPayload(input);
     const request = ragRequest(input.request);
-    requireRule(typeof input.upstreamJobId === 'string' && UPSTREAM_JOB_ID.test(input.upstreamJobId));
+    requireRule(typeof input.jobId === 'string' && /^rag-[\w-]{8,64}$/.test(input.jobId));
     const material = s.materials.find(m => m.id === input.materialId); requireRule(material, 'NOT_FOUND');
     requireRule(isStoredMaterial(material), 'NOT_READY');
-    const jobId = `rag-${input.upstreamJobId}`; requireRule(!s.jobs.some(j => j.id === jobId), 'DUPLICATE_REQUEST');
-    s.jobs.unshift({ id: jobId, kind: 'exam', source: 'rag', status: 'running', upstreamJobId: input.upstreamJobId, materialId: material.id, request, createdAt: now, completedAt: null, createdBy: actor.id, failure: null, draftId: null, ...requestKey(s.jobs) });
+    requireRule(!s.jobs.some(j => j.id === input.jobId), 'DUPLICATE_REQUEST');
+    s.jobs.unshift({ id: input.jobId, kind: 'exam', source: 'rag', status: 'queued', materialId: material.id, request, createdAt: now, completedAt: null, createdBy: actor.id, failure: null, draftId: null, ...requestKey(s.jobs) });
+  } else if (command === 'content.rag.submitted') {
+    serverPayload(input);
+    const job = ragJob('queued');
+    requireRule(typeof input.upstreamJobId === 'string' && UPSTREAM_JOB_ID.test(input.upstreamJobId));
+    requireRule(!s.jobs.some(j => j.upstreamJobId === input.upstreamJobId), 'DUPLICATE_REQUEST');
+    Object.assign(job, { upstreamJobId: input.upstreamJobId, status: 'running' });
   } else if (command === 'content.rag.complete') {
     const { result } = serverPayload(input);
-    const job = ragJob();
+    const job = ragJob('running');
     const material = s.materials.find(m => m.id === job.materialId); requireRule(material, 'NOT_FOUND');
-    const { questions, shortfalls } = ragResultQuestions(result);
+    const { questions, shortfalls } = ragResultQuestions(result, job.request);
     Object.assign(job, { completedAt: now, shortfalls });
     if (!questions.length) Object.assign(job, { status: 'failed', failure: 'NO_QUESTIONS' });
     else {
@@ -184,18 +200,30 @@ export function applyContent(current, command, input, context) {
     }
   } else if (command === 'content.rag.fail') {
     serverPayload(input);
-    const job = ragJob();
+    const job = ragJob(input.expectedStatus ?? 'running');
     requireRule(typeof input.code === 'string' && ERROR_CODE.test(input.code));
     Object.assign(job, { status: 'failed', failure: input.code, completedAt: now });
   } else if (command === 'content.exam.edit') {
     const d = draft(); requireRule(d.kind === 'exam');
-    requireRule(Array.isArray(input.questions) && input.questions.length === d.questions.length);
-    requireRule(new Set(input.questions.map(q => q?.id)).size === d.questions.length);
+    const rag = d.provenance === 'rag';
+    if (rag && input.expectedVersion !== undefined) requireRule(input.expectedVersion === (d.editVersion ?? 0), 'CONFLICT');
+    const partial = rag && input.questionUpdates !== undefined;
+    const questions = partial ? input.questionUpdates : input.questions;
+    requireRule(Array.isArray(questions) && questions.length > 0 && questions.length <= d.questions.length && (partial || questions.length === d.questions.length));
+    requireRule(new Set(questions.map(q => q?.id)).size === questions.length);
     // Citations and question types come from the stored draft, never from an editable client payload.
-    d.questions = input.questions.map(q => { const stored = q && typeof q === 'object' && d.questions.find(x => x.id === q.id); requireRule(stored); return editedQuestion(stored, q); });
+    const updates = questions.map(q => {
+      const stored = q && typeof q === 'object' && d.questions.find(x => x.id === q.id);
+      requireRule(stored);
+      return editedQuestion(stored, q);
+    });
+    d.questions = partial ? d.questions.map(q => updates.find(update => update.id === q.id) ?? q) : updates;
+    if (rag) d.editVersion = (d.editVersion ?? 0) + 1;
     d.status = 'draft'; d.updatedAt = now; d.reviewedAt = null;
   } else if (command === 'content.exam.review') {
-    const d = draft(); requireRule(d.kind === 'exam'); d.status = 'reviewed'; d.reviewedAt = now; d.reviewedBy = actor.id;
+    const d = draft(); requireRule(d.kind === 'exam');
+    if (d.provenance === 'rag' && input.expectedVersion !== undefined) requireRule(input.expectedVersion === (d.editVersion ?? 0), 'CONFLICT');
+    d.status = 'reviewed'; d.reviewedAt = now; d.reviewedBy = actor.id;
   } else if (command === 'content.lesson') {
     requireRule(s.materials.some(m => m.id === input.materialId && m.status === 'ready'), 'NOT_READY');
     requireRule(Number.isInteger(input.minutes) && input.minutes >= 30 && input.minutes <= 180);
