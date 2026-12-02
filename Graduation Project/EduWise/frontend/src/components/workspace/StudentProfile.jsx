@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowUpRight } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, LoaderCircle } from 'lucide-react';
+import { api } from '../../data/api';
+import { automationErrorText } from '../../data/automationApi';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 import { chargeBalance, eligible, outstanding } from '../../domain/workspace';
 import { attendanceSummary } from '../../domain/reports';
@@ -7,6 +9,79 @@ import { StudentForm } from '../../features/Operations';
 import { Heading, Status, Table } from '../ui/FeatureUi';
 import { Button, Modal } from '../ui/Base';
 import { AcademicRiskCard } from './AcademicRiskCard';
+
+const PAGE_SIZE = 10;
+const reviewLabels = {
+  provisional: ['Provisional AI grade', 'درجة مبدئية بالذكاء الاصطناعي'],
+  needs_review: ['Needs teacher review · unreadable answers', 'تحتاج مراجعة المعلم · إجابات غير مقروءة'],
+  unknown: ['Unknown review state', 'حالة مراجعة غير معروفة'],
+};
+const feedbackLabels = {
+  pending: ['Not confirmed yet', 'لم يتأكد بعد'],
+  telegram_accepted: ['Sent to the student on Telegram', 'أُرسل للطالب على تليجرام'],
+  delivery_unknown: ['Delivery unknown', 'حالة الإرسال غير معروفة'],
+  unknown: ['Unknown', 'غير معروف'],
+};
+const questionLabels = { scored: ['Scored', 'مُصحح'], unanswered: ['Unanswered', 'بدون إجابة'], unreadable: ['Unreadable', 'غير مقروء'], unknown: ['Unknown', 'غير معروف'] };
+
+// Graded Telegram homework (signed-in accounts only), matched to the bot roster by student code.
+function TelegramHomework({ student }) {
+  const { t, lang, pick, date, errorText, account, refresh } = useWorkspace();
+  const [items, setItems] = useState([]), [nextBefore, setNextBefore] = useState(null), [phase, setPhase] = useState('loading'), [error, setError] = useState(null);
+  const controller = useRef(null), refreshRef = useRef(refresh), actorId = account?.id;
+  refreshRef.current = refresh;
+  const load = useCallback(async before => {
+    controller.current?.abort();
+    const { signal } = controller.current = new AbortController();
+    setPhase(before ? 'more' : 'loading'); setError(null);
+    try {
+      const page = await api.studentHomework(student.id, { signal, actorId, limit: PAGE_SIZE, before });
+      if (signal.aborted) return;
+      setItems(previous => before ? [...previous, ...page.items.filter(item => !previous.some(p => p.id === item.id))] : page.items);
+      setNextBefore(page.nextBefore); setPhase('ready');
+    } catch (e) {
+      if (signal.aborted) return;
+      if (e.code === 'AUTH_REQUIRED') refreshRef.current();
+      setError({ error: e, before }); setPhase('error');
+    }
+  }, [student.id, actorId]);
+  useEffect(() => { setItems([]); setNextBefore(null); load(); return () => controller.current?.abort(); }, [load]);
+
+  const number = value => new Intl.NumberFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { maximumFractionDigits: 2 }).format(value);
+  const score = item => item.score === null || item.maxScore === null ? t('Awaiting teacher review', 'في انتظار مراجعة المعلم') : <bdi dir="ltr">{number(item.score)} / {number(item.maxScore)}{item.percentage === null ? '' : ` · ${number(item.percentage)}%`}</bdi>;
+  const result = item => item.passed === null ? t('Not decided', 'لم يُحدد') : item.passed ? t('Passed', 'ناجح') : t('Below pass mark', 'أقل من درجة النجاح');
+  return <section className="panel feature-card" aria-busy={phase === 'loading' || phase === 'more'}>
+    <h2>{t('Assessment results', 'نتائج الاختبارات')}</h2>
+    <p>{t('Homework graded by the Telegram bot. AI grades are provisional until a teacher reviews them; they are not final grades.', 'واجبات صححها بوت تليجرام. درجات الذكاء الاصطناعي مبدئية حتى يراجعها المعلم؛ وليست درجات نهائية.')}</p>
+    {phase === 'loading' && <p role="status"><LoaderCircle size={15} className="ux-spinner" aria-hidden="true" /> {t('Loading graded homework…', 'جارٍ تحميل الواجبات المصححة…')}</p>}
+    {phase !== 'loading' && !error && !items.length && <p role="status">{t('No graded Telegram homework for this student yet. Submissions appear here after the bot grades them.', 'لا توجد واجبات مصححة على تليجرام لهذا الطالب بعد. التسليمات تظهر هنا بعد تصحيح البوت لها.')}</p>}
+    {items.length > 0 && <ol className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{items.map(item => <li key={item.id} style={{ borderBlockEnd: '1px solid var(--border)', paddingBlockEnd: '16px' }}>
+      <div className="section-heading"><h3><bdi dir="ltr">{item.assignmentCode || t('Homework', 'واجب')}</bdi></h3><span className="record-status" data-status={item.status === 'needs_review' ? 'failed' : undefined}>{pick(reviewLabels[item.status] || reviewLabels.unknown)}</span></div>
+      <dl className="profile-facts">{[
+        [t('Score', 'الدرجة'), score(item)],
+        [t('Result', 'النتيجة'), result(item)],
+        [t('Graded', 'تاريخ التصحيح'), item.gradedAt ? date(item.gradedAt, true) : '—'],
+        [t('Feedback to student', 'الملاحظات للطالب'), pick(feedbackLabels[item.feedbackDelivery] || feedbackLabels.unknown)],
+      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      {item.feedbackAr && <p dir="rtl" lang="ar">{item.feedbackAr}</p>}
+      {item.questions.length > 0 && <details><summary>{t('Extracted answers', 'الإجابات المستخرجة')} (<bdi>{item.questions.length}</bdi>)</summary><ol className="stack" style={{ paddingInlineStart: '20px', margin: 0 }}>{item.questions.map((q, index) => <li key={`${q.questionId}-${index}`}>
+        <strong>{t('Question', 'السؤال')} <bdi dir="ltr">{q.questionId}</bdi></strong> · <bdi dir="ltr">{q.earnedScore === null ? '—' : number(q.earnedScore)} / {q.maxScore === null ? '—' : number(q.maxScore)}</bdi> · {pick(questionLabels[q.status] || questionLabels.unknown)}
+        {q.studentAnswer && <p>{t('Answer read from the photo:', 'الإجابة المقروءة من الصورة:')} <bdi dir="auto">{q.studentAnswer}</bdi></p>}
+        {q.explanationAr && <p dir="rtl" lang="ar">{q.explanationAr}</p>}
+      </li>)}</ol></details>}
+      {item.model && <small>{t('Graded by', 'صُحح بواسطة')} <bdi dir="ltr">{item.model}</bdi></small>}
+    </li>)}</ol>}
+    {error && <div role="alert" className="form-error">{automationErrorText(error.error, lang) ?? errorText(error.error)} <Button variant="secondary" onClick={() => load(error.before)}>{t('Retry', 'إعادة المحاولة')}</Button></div>}
+    {nextBefore && !error && <Button variant="secondary" disabled={phase === 'more'} onClick={() => load(nextBefore)}>{phase === 'more' ? <><LoaderCircle size={15} className="ux-spinner" aria-hidden="true" />{t('Loading…', 'جارٍ التحميل…')}</> : t('Load more', 'عرض المزيد')}</Button>}
+  </section>;
+}
+
+function AssessmentResults({ student }) {
+  const { t, isDemo } = useWorkspace();
+  // The demo stays fully client-side: no graded homework is fetched.
+  if (!isDemo) return <TelegramHomework student={student} />;
+  return <section className="panel feature-card"><h2>{t('Assessment results','نتائج الاختبارات')}</h2><p>{t('No approved student-linked grades are available. Essay demo suggestions are not final grades.','لا توجد درجات معتمدة مرتبطة بالطالب. اقتراحات تجربة المقالي ليست درجات نهائية.')}</p></section>;
+}
 
 export function StudentProfile({ student }) {
   const { data, t, pick, date, money, can, grade } = useWorkspace(), [edit, setEdit] = useState(false);
@@ -24,7 +99,7 @@ export function StudentProfile({ student }) {
 
     <section className="panel ledger-panel"><h2>{t('Attendance history','سجل الحضور')}</h2><Table caption={t('Student sessions','حصص الطالب')} headers={[t('Session','الحصة'),t('Date','التاريخ'),t('Status','الحالة')]}>{sessions.map(s=><tr key={s.id}><td><a className="text-link" href={`#attendance?sessionId=${s.id}`}>{pick(s.title)}</a></td><td>{date(s.date)} · {s.startTime}</td><td><Status value={records.find(a=>a.sessionId===s.id)?.status || 'unrecorded'}/></td></tr>)}</Table></section>
     {can('payments') && <><section className="panel ledger-panel"><h2>{t('Charges','الرسوم')}</h2><Table caption={t('Student charges','رسوم الطالب')} headers={[t('Description','الوصف'),t('Due date','الاستحقاق'),t('Outstanding','المتبقي')]}>{charges.map(c=><tr key={c.id}><td><a className="text-link" href={`#payments?studentId=${student.id}`}>{pick(c.description)}</a></td><td>{date(c.dueDate)}</td><td>{money(chargeBalance(data,c))}</td></tr>)}</Table></section><section className="panel ledger-panel"><h2>{t('Payments','التحصيلات')}</h2><Table caption={t('Student receipts','إيصالات الطالب')} headers={[t('Reference','المرجع'),t('Date','التاريخ'),t('Original amount','المبلغ الأصلي')]}>{payments.map(p=><tr key={p.id}><td><a className="text-link" href={`#payments?studentId=${student.id}`}><bdi>{p.reference}</bdi></a></td><td>{date(p.createdAt,true)}</td><td>{money(p.amountMinor)}</td></tr>)}</Table></section></>}
-    <section className="panel feature-card"><h2>{t('Assessment results','نتائج الاختبارات')}</h2><p>{t('No approved student-linked grades are available. Essay demo suggestions are not final grades.','لا توجد درجات معتمدة مرتبطة بالطالب. اقتراحات تجربة المقالي ليست درجات نهائية.')}</p></section>
+    <AssessmentResults student={student} />
     <Modal open={edit} onClose={()=>setEdit(false)} title={t('Edit student','تعديل بيانات الطالب')} description={t('Details stay linked to the same student record.','البيانات تظل مرتبطة بنفس سجل الطالب.')}><StudentForm student={student} onDone={()=>setEdit(false)}/></Modal>
   </>;
 }
