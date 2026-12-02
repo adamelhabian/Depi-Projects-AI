@@ -53,6 +53,7 @@ function aiResult() {
   };
 }
 const examRequest = { difficulty: 'challenge', questionTypes: ['descriptive', 'mcq', 'true_false', 'short_answer', 'fill_blank'], count: 2, subject: 'Physics' };
+const canonicalRequest = ragRequest(examRequest);
 
 function storedMaterial(state, role = 'teacher', path = LOCAL_PATH) {
   return applyContent(state, 'content.material.stored', serverInput({ storage: 'local', path, size: PDF.length, name: 'Motion notes.pdf', subject: 'physics', grade: '12' }), ctx(role));
@@ -60,8 +61,10 @@ function storedMaterial(state, role = 'teacher', path = LOCAL_PATH) {
 function ragDraftState() {
   let s = storedMaterial(createWorkspace(now));
   const materialId = s.materials[0].id;
-  s = applyContent(s, 'content.rag.start', serverInput({ materialId, request: examRequest, upstreamJobId: UPSTREAM }), ctx());
-  s = applyContent(s, 'content.rag.complete', serverInput({ jobId: `rag-${UPSTREAM}` }, { result: aiResult() }), ctx());
+  const jobId = `rag-${UPSTREAM}`;
+  s = applyContent(s, 'content.rag.start', serverInput({ materialId, request: examRequest, jobId }), ctx());
+  s = applyContent(s, 'content.rag.submitted', serverInput({ jobId, upstreamJobId: UPSTREAM }), ctx());
+  s = applyContent(s, 'content.rag.complete', serverInput({ jobId }, { result: aiResult() }), ctx());
   return { s, materialId, draft: s.drafts[0] };
 }
 
@@ -75,18 +78,20 @@ test('difficulty and question types map to the AI API labels; requests are valid
 });
 
 test('AI results become typed draft questions; malformed and missing items are shortfalls', () => {
-  const { questions, shortfalls } = ragResultQuestions(aiResult());
+  const { questions, shortfalls } = ragResultQuestions(aiResult(), canonicalRequest);
   assert.deepEqual(questions.map(q => [q.id, q.type, q.marks]), [['question-1', 'mcq', 2], ['question-2', 'true_false', 1], ['question-3', 'short_answer', 3], ['question-4', 'fill_blank', 1], ['question-5', 'descriptive', 5]]);
   assert.equal(questions[0].correctChoiceId, 'B');
   assert.deepEqual(questions[0].choices.map(c => c.id), ['A', 'B', 'C', 'D']);
   assert.equal('answer' in questions[0], false);
   assert.equal(questions[1].correct, true);
   assert.deepEqual(questions[2].answer, ['Rate of change of displacement.', 'معدل تغير الإزاحة.']);
-  assert.deepEqual(shortfalls, { mcq: 1, true_false: 1 });
+  assert.deepEqual(shortfalls, { mcq: 1, true_false: 1, short_answer: 1, fill_blank: 1, descriptive: 1 });
   const noMarks = aiResult(); delete noMarks.sections[4].questions[0].marks;
-  assert.equal(ragResultQuestions(noMarks).questions.at(-1).marks, 5);
-  assert.deepEqual(ragResultQuestions({ sections: 'nope' }), { questions: [], shortfalls: {} });
-  assert.deepEqual(ragResultQuestions(null), { questions: [], shortfalls: {} });
+  assert.equal(ragResultQuestions(noMarks, canonicalRequest).questions.at(-1).marks, 5);
+  const oneMcq = { questionTypes: ['mcq'], count: 1 };
+  assert.deepEqual(ragResultQuestions({ sections: 'nope' }, oneMcq), { questions: [], shortfalls: { mcq: 1 } });
+  assert.deepEqual(ragResultQuestions(null, oneMcq), { questions: [], shortfalls: { mcq: 1 } });
+  assert.deepEqual(ragResultQuestions(aiResult(), oneMcq), { questions: [questions[0]], shortfalls: {} });
 });
 
 test('drafts validate all five question types and keep legacy multiple choice working', () => {
@@ -94,6 +99,7 @@ test('drafts validate all five question types and keep legacy multiple choice wo
   validateWorkspace(JSON.parse(JSON.stringify(s)));
   const broken = [
     q => { q.type = 'essay'; }, q => { q.marks = 0; }, q => { q.marks = 1.5; }, q => { q.text = ['only one']; },
+    q => { q.text[0] = ' '; }, q => { q.citation.materialId = 'm1'; }, q => { q.citation.verification = 'demo-only'; },
   ];
   for (const mutate of broken) { const copy = structuredClone(s); mutate(copy.drafts[0].questions[2]); throwsCode(() => validateWorkspace(copy), 'CORRUPT'); }
   const byType = {
@@ -151,16 +157,25 @@ test('edits are validated per type and never trust client types, IDs or citation
   for (const bad of [
     qs => { qs[0].choices[0].id = 'Z'; }, qs => { qs[0].correctChoiceId = 'E'; }, qs => { qs[0].choices[2].label[0] = ' '; },
     qs => { qs[1].correct = 'yes'; }, qs => { qs[2].answer = ['', 'x']; }, qs => { qs[3].text[1] = ''; },
-    qs => { qs[4].marks = 101; }, qs => { qs[4].answer[0] = 'x'.repeat(4001); }, qs => { qs[0].id = 'question-99'; },
+    qs => { qs[4].marks = 101; }, qs => { qs[4].marks = null; },
+    qs => { qs[4].answer[0] = 'x'.repeat(4001); }, qs => { qs[0].id = 'question-99'; },
   ]) throwsCode(() => edit(bad), 'VALIDATION');
   throwsCode(() => applyContent(s, 'content.exam.edit', { draftId: draft.id, questions: draft.questions.slice(1) }, ctx()), 'VALIDATION');
+  const partial = { draftId: draft.id, expectedVersion: 0, questionUpdates: [{ ...draft.questions[0], marks: 4 }] };
+  const updated = applyContent(s, 'content.exam.edit', partial, ctx());
+  assert.equal(updated.drafts[0].editVersion, 1);
+  assert.equal(updated.drafts[0].questions[0].marks, 4);
+  assert.deepEqual(updated.drafts[0].questions.slice(1), draft.questions.slice(1));
+  throwsCode(() => applyContent(updated, 'content.exam.edit', partial, ctx()), 'CONFLICT');
+  throwsCode(() => applyContent(updated, 'content.exam.review', { draftId: draft.id, expectedVersion: 0 }, ctx()), 'CONFLICT');
 });
 
 test('upload, start and AI-result commands are server-only and owner-scoped', () => {
   const base = createWorkspace(now);
   const stored = { storage: 'local', path: LOCAL_PATH, size: PDF.length, name: 'Motion notes.pdf', subject: 'physics', grade: '12' };
   // JSON cannot carry the server marker, so /api/workspace/commands cannot run these commands.
-  for (const [command, input] of [['content.material.stored', stored], ['content.rag.start', { materialId: 'm1', request: examRequest, upstreamJobId: UPSTREAM }], ['content.rag.complete', { jobId: `rag-${UPSTREAM}`, result: aiResult() }], ['content.rag.fail', { jobId: `rag-${UPSTREAM}`, code: 'JOB_LOST' }]]) {
+  const jobId = `rag-${UPSTREAM}`;
+  for (const [command, input] of [['content.material.stored', stored], ['content.rag.start', { materialId: 'm1', request: examRequest, jobId }], ['content.rag.submitted', { jobId, upstreamJobId: UPSTREAM }], ['content.rag.complete', { jobId, result: aiResult() }], ['content.rag.fail', { jobId, code: 'JOB_LOST' }]]) {
     throwsCode(() => applyContent(base, command, input, ctx()), 'FORBIDDEN');
     throwsCode(() => applyContent(base, command, JSON.parse(JSON.stringify(serverInput(input))), ctx()), 'FORBIDDEN');
     throwsCode(() => commitWorkspaceCommand(base, command, JSON.parse(JSON.stringify(input)), { role: 'teacher', actorId: 'user-teacher', idempotencyKey: 'k', expectedRevision: 0, now: () => now, uuid: () => 'u', contentOperation: applyContent }), 'FORBIDDEN');
@@ -178,12 +193,16 @@ test('upload, start and AI-result commands are server-only and owner-scoped', ()
   // Validation rejects a stored material whose path belongs to someone else.
   const forged = structuredClone(s); forged.materials[0].createdBy = 'user-admin'; throwsCode(() => validateWorkspace(forged), 'CORRUPT');
 
-  throwsCode(() => applyContent(s, 'content.rag.start', serverInput({ materialId: 'm1', request: examRequest, upstreamJobId: UPSTREAM }), ctx()), 'NOT_READY');
-  throwsCode(() => applyContent(s, 'content.rag.start', serverInput({ materialId: material.id, request: examRequest, upstreamJobId: 'bad id' }), ctx()), 'VALIDATION');
-  s = applyContent(s, 'content.rag.start', serverInput({ materialId: material.id, request: examRequest, upstreamJobId: UPSTREAM }), ctx());
+  throwsCode(() => applyContent(s, 'content.rag.start', serverInput({ materialId: 'm1', request: examRequest, jobId }), ctx()), 'NOT_READY');
+  throwsCode(() => applyContent(s, 'content.rag.start', serverInput({ materialId: material.id, request: examRequest, jobId: 'bad id' }), ctx()), 'VALIDATION');
+  const start = serverInput({ materialId: material.id, request: examRequest, jobId });
+  s = applyContent(s, 'content.rag.start', start, ctx());
+  assert.equal(s.jobs[0].status, 'queued');
+  throwsCode(() => applyContent(s, 'content.rag.start', start, ctx()), 'DUPLICATE_REQUEST');
+  throwsCode(() => applyContent(s, 'content.rag.submitted', serverInput({ jobId, upstreamJobId: 'bad id' }), ctx()), 'VALIDATION');
+  s = applyContent(s, 'content.rag.submitted', serverInput({ jobId, upstreamJobId: UPSTREAM }), ctx());
   const job = s.jobs[0];
   assert.deepEqual([job.id, job.status, job.source, job.draftId, job.request.difficulty], [`rag-${UPSTREAM}`, 'running', 'rag', null, 'challenge']);
-  throwsCode(() => applyContent(s, 'content.rag.start', serverInput({ materialId: material.id, request: examRequest, upstreamJobId: UPSTREAM }), ctx()), 'DUPLICATE_REQUEST');
   validateWorkspace(s);
 
   // The administrator may finish a teacher's job; the draft still belongs to the teacher.
@@ -191,7 +210,7 @@ test('upload, start and AI-result commands are server-only and owner-scoped', ()
   const draft = done.drafts[0];
   assert.deepEqual([draft.id, draft.provenance, draft.createdBy, draft.jobId, draft.status], [`${job.id}-draft`, 'rag', 'user-teacher', job.id, 'draft']);
   assert.deepEqual(draft.questions.map(q => q.citation), draft.questions.map(() => ({ materialId: material.id, verification: 'rag' })));
-  assert.deepEqual(draft.questions.map(({ citation, ...q }) => q), ragResultQuestions(aiResult()).questions);
+  assert.deepEqual(draft.questions.map(({ citation, ...q }) => q), ragResultQuestions(aiResult(), canonicalRequest).questions);
   assert.deepEqual([done.jobs[0].status, done.jobs[0].draftId], ['succeeded', draft.id]);
   throwsCode(() => applyContent(done, 'content.rag.complete', serverInput({ jobId: job.id }, { result: aiResult() }), ctx()), 'JOB_FINISHED');
   validateWorkspace(done);
@@ -237,7 +256,7 @@ test('exports render all five types; student copies never include answers', () =
 // ---- Route module with fake AI, Blob and workspace -------------------------------------------
 
 const AI_ENV = { EDUWISE_AI_API_URL: 'http://ai.test', EDUWISE_RAG_TOKEN: 'rag-secret' };
-const HTTP_STATUS = { FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409, PAYLOAD_TOO_LARGE: 413, JSON_REQUIRED: 415, QUEUE_FULL: 429, AI_UNAVAILABLE: 503, AI_NOT_CONFIGURED: 503, AI_TIMEOUT: 504 };
+const HTTP_STATUS = { FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409, IDEMPOTENCY_CONFLICT: 409, PAYLOAD_TOO_LARGE: 413, JSON_REQUIRED: 415, QUEUE_FULL: 429, AI_UNAVAILABLE: 503, AI_NOT_CONFIGURED: 503, AI_TIMEOUT: 504 };
 
 function memoryWorkspace() {
   let state = freshWorkspace(), queue = Promise.resolve();
@@ -297,12 +316,21 @@ function fakeAi(reply) {
   };
 }
 
-function pdfUpload(handle, workspace, user, { body = PDF, key = 'upload-1', headers = {} } = {}) {
+function pdfUpload(handle, workspace, user, {
+  body = PDF, key = 'upload-1', name = 'فيزياء الفصل 1.pdf', grade = '12', headers = {},
+} = {}) {
+  const boundary = 'eduwise-test-upload';
+  const metadata = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="subject"\r\n\r\nphysics`,
+    `--${boundary}\r\nContent-Disposition: form-data; name="grade"\r\n\r\n${grade}`,
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/pdf\r\n\r\n`,
+  ].join('\r\n');
+  const chunks = [Buffer.from(metadata), ...(Array.isArray(body) ? body : [body]), Buffer.from(`\r\n--${boundary}--\r\n`)];
   return invoke(handle, {
-    method: 'POST', path: '/api/rag/materials', user, workspace, body,
+    method: 'POST', path: '/api/rag/materials', user, workspace, body: chunks,
     headers: {
-      'content-type': 'application/pdf', ...(!Array.isArray(body) && { 'content-length': String(body.length) }),
-      'x-material-name': encodeURIComponent('فيزياء الفصل 1.pdf'), 'x-material-subject': 'physics', 'x-material-grade': '12',
+      'content-type': `multipart/form-data; boundary=${boundary}`,
+      ...(!Array.isArray(body) && { 'content-length': String(chunks.reduce((size, chunk) => size + chunk.length, 0)) }),
       ...(key && { 'idempotency-key': key }), ...headers,
     },
   });
@@ -338,11 +366,11 @@ test('local uploads stream to the data folder with size, header and replay check
 
   assert.deepEqual(outcome(await pdfUpload(handle, workspace, workspace.user('secretary'))), [403, 'FORBIDDEN']);
   assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { body: Buffer.from('%PDX-1.7 not a pdf') })), [422, 'PDF_HEADER']);
-  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { headers: { 'content-type': 'application/octet-stream' } })), [422, 'PDF_HEADER']);
+  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { headers: { 'content-type': 'application/pdf' } })), [415, 'MULTIPART_REQUIRED']);
   assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { body: Buffer.alloc(0) })), [422, 'PDF_HEADER']);
-  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { headers: { 'x-material-name': 'notes.docx' } })), [422, 'PDF_LIMIT']);
-  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { headers: { 'x-material-name': '%E0%A4%A' } })), [422, 'VALIDATION']);
-  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { headers: { 'content-length': String(MAX_PDF_BYTES + 1) } })), [413, 'PDF_TOO_LARGE']);
+  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { name: 'notes.docx' })), [422, 'PDF_LIMIT']);
+  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { headers: { 'content-type': 'multipart/form-data' } })), [422, 'VALIDATION']);
+  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { headers: { 'content-length': String(MAX_PDF_BYTES + 16 * 1024 + 1) } })), [413, 'PDF_TOO_LARGE']);
   // Without a declared length the stream is cut off at the limit and the partial file removed.
   const oversized = Buffer.alloc(MAX_PDF_BYTES + 1); PDF.copy(oversized);
   const chunks = Array.from({ length: 16 }, (_, i) => oversized.subarray(i * 1024 * 1024, (i + 1) * 1024 * 1024));
@@ -358,8 +386,16 @@ test('local uploads stream to the data folder with size, header and replay check
   assert.deepEqual(await readFile(join(dataDir, material.path)), PDF);
   const replay = await pdfUpload(handle, workspace, teacher);
   assert.deepEqual([replay.status, replay.body.material.id], [200, material.id]);
+  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { grade: '11' })), [409, 'IDEMPOTENCY_CONFLICT']);
+  const changedFile = Buffer.from(PDF);
+  changedFile[PDF.length - 1] = 0;
+  assert.deepEqual(outcome(await pdfUpload(handle, workspace, teacher, { body: changedFile })), [409, 'IDEMPOTENCY_CONFLICT']);
   assert.equal((await files()).length, 1);
   assert.equal(workspace.state.materials.filter(m => m.storage === 'local').length, 1);
+  const raced = await Promise.all([pdfUpload(handle, workspace, teacher, { key: 'upload-race' }), pdfUpload(handle, workspace, teacher, { key: 'upload-race' })]);
+  assert.deepEqual(raced.map(value => value.status).sort(), [200, 201]);
+  assert.equal(raced[0].body.material.id, raced[1].body.material.id);
+  assert.equal((await files()).length, 2);
   // JSON registration belongs to Blob mode only.
   assert.deepEqual(outcome(await invoke(handle, { method: 'POST', path: '/api/rag/upload-token', user: teacher, workspace, json: { type: 'blob.generate-client-token', payload: {} } })), [503, 'UPLOAD_UNAVAILABLE']);
 });
@@ -475,6 +511,15 @@ test('exam jobs start upstream once, poll to exactly one draft, and record failu
   // A retried start with the same key returns the same job without a second AI call.
   const retried = await start({ ...examRequest, materialId: material.id }, { key: 'exam-1' });
   assert.deepEqual([retried.status, retried.body.job.id, ai.calls.length], [200, job.id, 1]);
+  assert.deepEqual(outcome(await start({ ...examRequest, materialId: material.id, count: 1 }, { key: 'exam-1' })), [409, 'IDEMPOTENCY_CONFLICT']);
+  const secondInstance = createRagRoutes({ env: AI_ENV, dataDir, callAi: ai.callAi });
+  const starts = await Promise.all([
+    start({ ...examRequest, materialId: material.id }, { key: 'exam-race' }),
+    invoke(secondInstance, { method: 'POST', path: '/api/rag/exams', user: teacher, workspace, headers: { 'idempotency-key': 'exam-race' }, json: { ...examRequest, materialId: material.id } }),
+  ]);
+  assert.deepEqual(starts.map(value => value.status).sort(), [200, 202]);
+  assert.equal(starts[0].body.job.id, starts[1].body.job.id);
+  assert.equal(ai.calls.length, 2);
 
   const upstreamId = job.upstreamJobId;
   upstream.get(upstreamId).push({ status: 'running' }, new DomainError('AI_UNAVAILABLE'), { status: 'succeeded', result: aiResult() });
@@ -486,13 +531,13 @@ test('exam jobs start upstream once, poll to exactly one draft, and record failu
   assert.equal(workspace.writes.length, writesBefore);
   const done = await poll(job.id);
   assert.deepEqual([done.status, done.body.job.status, done.body.job.draftId], [200, 'succeeded', `${job.id}-draft`]);
-  assert.deepEqual(done.body.job.shortfalls, { mcq: 1, true_false: 1 });
+  assert.deepEqual(done.body.job.shortfalls, { mcq: 1, true_false: 1, short_answer: 1, fill_blank: 1, descriptive: 1 });
   const callsAfterDone = ai.calls.length;
   assert.equal((await poll(job.id)).body.job.status, 'succeeded');
   assert.equal(ai.calls.length, callsAfterDone);
   const drafts = workspace.state.drafts.filter(d => d.jobId === job.id);
   assert.equal(drafts.length, 1);
-  assert.deepEqual(drafts[0].questions.map(({ citation, ...q }) => q), ragResultQuestions(aiResult()).questions);
+  assert.deepEqual(drafts[0].questions.map(({ citation, ...q }) => q), ragResultQuestions(aiResult(), canonicalRequest).questions);
 
   // Two polls racing on a finished job still save one draft.
   const second = (await start({ ...examRequest, materialId: material.id, count: 1, questionTypes: ['mcq'] })).body.job;
@@ -583,7 +628,13 @@ test('the API server uploads a PDF, forwards it to the AI API and saves the gene
   assert.equal((await call('/rag/config')).status, 401);
   assert.equal((await call('/rag/config', { cookie: secretary })).status, 403);
   assert.deepEqual(await (await call('/rag/config', { cookie: teacher })).json(), { upload: 'local', blobFlow: null, uploadPrefix: 'uploads/local/user-teacher/', maxBytes: MAX_PDF_BYTES, generation: true });
-  const uploaded = await call('/rag/materials', { cookie: teacher, body: PDF, headers: { 'Content-Type': 'application/pdf', 'X-Material-Name': encodeURIComponent('Motion.pdf'), 'X-Material-Subject': 'physics', 'X-Material-Grade': '12', 'Idempotency-Key': 'e2e-upload' } });
+  const upload = new FormData();
+  upload.append('file', new Blob([PDF], { type: 'application/pdf' }), 'Motion.pdf');
+  upload.append('subject', 'physics');
+  upload.append('grade', '12');
+  assert.equal((await call('/rag/materials', { cookie: teacher, body: upload, headers: { Origin: 'https://other.example' } })).status, 403);
+  assert.equal((await call('/rag/materials', { cookie: teacher, body: upload, headers: { 'X-Workspace-Account': 'user-admin' } })).status, 401);
+  const uploaded = await call('/rag/materials', { cookie: teacher, body: upload, headers: { 'Idempotency-Key': 'e2e-upload' } });
   assert.equal(uploaded.status, 201);
   const { material } = await uploaded.json();
   assert.deepEqual(await readFile(join(directory, material.path)), PDF);
@@ -599,6 +650,6 @@ test('the API server uploads a PDF, forwards it to the AI API and saves the gene
   assert.deepEqual([finished.job.status, finished.job.draftId], ['succeeded', `${job.id}-draft`]);
   const { data } = await (await call('/workspace', { cookie: teacher })).json();
   const draft = data.drafts.find(d => d.id === finished.job.draftId);
-  assert.deepEqual([draft.provenance, draft.questions.length, draft.questions[0].citation], ['rag', 5, { materialId: material.id, verification: 'rag' }]);
+  assert.deepEqual([draft.provenance, draft.questions.length, draft.questions[0].citation], ['rag', 2, { materialId: material.id, verification: 'rag' }]);
   assert.equal((await call('/rag/exams/rag-unknown-job-id', { cookie: teacher })).status, 404);
 });

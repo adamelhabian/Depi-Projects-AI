@@ -18,36 +18,39 @@ export const ragApi = {
   ragConfig: ({ actorId, signal } = {}) => request({ method: 'get', url: '/rag/config', signal, headers: accountHeaders(actorId) }),
 
   /** Uploads one PDF and records it as a ready material. Resolves to `{ material }`. */
-  async ragUploadMaterial({ config, file, subject, grade, idempotencyKey, actorId, signal, onProgress }) {
+  async ragUploadMaterial({ config, file, subject, grade, idempotencyKey, actorId, signal, onProgress, pathname, onStored }) {
     const headers = { ...accountHeaders(actorId), 'Idempotency-Key': idempotencyKey };
     if (config?.upload === 'local') {
+      const form = new FormData();
+      form.append('file', new Blob([file], { type: 'application/pdf' }), file.name);
+      form.append('subject', subject);
+      form.append('grade', grade);
       return request({
-        method: 'post', url: '/rag/materials', data: file, signal, timeout: 300_000,
-        headers: {
-          ...headers, 'Content-Type': 'application/pdf', 'X-Material-Name': encodeURIComponent(file.name),
-          'X-Material-Subject': encodeURIComponent(subject), 'X-Material-Grade': encodeURIComponent(grade),
-        },
+        method: 'post', url: '/rag/materials', data: form, signal, timeout: 300_000, headers,
         onUploadProgress: event => onProgress?.(event.total ? event.loaded / event.total : 0),
       });
     }
     if (config?.upload !== 'blob') throw failure('UPLOAD_UNAVAILABLE');
-    let stored;
-    try {
-      const { upload, uploadPresigned } = await import('@vercel/blob/client');
-      const put = config.blobFlow === 'presigned' ? uploadPresigned : upload;
-      stored = await put(`${config.uploadPrefix}${blobFileName(file.name)}`, file, {
-        access: 'private', contentType: 'application/pdf', handleUploadUrl: '/api/rag/upload-token',
-        headers: accountHeaders(actorId), abortSignal: signal,
-        onUploadProgress: event => onProgress?.(event.percentage / 100),
-      });
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      // The Blob client hides the server's reason; the file was already checked locally.
-      throw failure('UPLOAD_FAILED');
+    if (!pathname) {
+      try {
+        const { upload, uploadPresigned } = await import('@vercel/blob/client');
+        const put = config.blobFlow === 'presigned' ? uploadPresigned : upload;
+        const stored = await put(`${config.uploadPrefix}${blobFileName(file.name)}`, file, {
+          access: 'private', contentType: 'application/pdf', handleUploadUrl: '/api/rag/upload-token',
+          headers: accountHeaders(actorId), abortSignal: signal,
+          onUploadProgress: event => onProgress?.(event.percentage / 100),
+        });
+        pathname = stored.pathname;
+        onStored?.(pathname);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // The Blob client hides the server's reason; the file was already checked locally.
+        throw failure('UPLOAD_FAILED');
+      }
     }
     return request({
       method: 'post', url: '/rag/materials', signal, timeout: 60_000, headers,
-      data: { pathname: stored.pathname, name: file.name, subject, grade },
+      data: { pathname, name: file.name, subject, grade },
     });
   },
 
