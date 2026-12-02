@@ -59,11 +59,22 @@ export async function pollAlertStatus(load, { signal, onUpdate, delays = [1500, 
 }
 
 const messages = {
-  AI_NOT_CONFIGURED: ['Telegram automation is not configured on the server yet. Nothing was sent.', 'أتمتة تليجرام غير مهيأة على السيرفر بعد. لم يتم إرسال أي شيء.'],
-  AI_UNAVAILABLE: ['The automation service is unavailable. Try again shortly; retrying never sends twice.', 'خدمة الأتمتة غير متاحة. جرّب بعد قليل؛ إعادة المحاولة لا ترسل مرتين.'],
-  AI_TIMEOUT: ['The automation service took too long to answer. Retrying is safe and never sends twice.', 'خدمة الأتمتة اتأخرت في الرد. إعادة المحاولة آمنة ولا ترسل مرتين.'],
+  AI_NOT_CONFIGURED: ['Telegram automation is not configured on the server yet.', 'أتمتة تليجرام غير مهيأة على السيرفر بعد.'],
+  AI_UNAVAILABLE: ['The automation service is unavailable. Try again shortly.', 'خدمة الأتمتة غير متاحة. جرّب بعد قليل.'],
+  AI_TIMEOUT: ['The automation service took too long to answer. Try again shortly.', 'خدمة الأتمتة اتأخرت في الرد. جرّب بعد قليل.'],
   QUEUE_FULL: ['The automation service is busy. Try again in a minute.', 'خدمة الأتمتة مشغولة. جرّب بعد دقيقة.'],
+};
+// What a failed alert request means for the guardian; reads such as homework lists omit it.
+const sendingNotes = {
+  AI_NOT_CONFIGURED: ['Nothing was sent.', 'لم يتم إرسال أي شيء.'],
+  AI_UNAVAILABLE: ['Retrying never sends twice.', 'إعادة المحاولة لا ترسل مرتين.'],
+  AI_TIMEOUT: ['The alert may still go out. Retrying is safe and never sends twice.', 'قد يكون التنبيه في طريقه للإرسال. إعادة المحاولة آمنة ولا ترسل مرتين.'],
 };
 
 /** Bilingual text for automation-service failures, or null to fall back to the workspace's own error text. */
-export const automationErrorText = (error, lang) => messages[error?.code]?.[lang === 'ar' ? 1 : 0] ?? null;
+export function automationErrorText(error, lang, { sending = false } = {}) {
+  const i = lang === 'ar' ? 1 : 0, text = messages[error?.code]?.[i];
+  if (!text) return null;
+  const note = sending ? sendingNotes[error.code]?.[i] : null;
+  return note ? `${text} ${note}` : text;
+}

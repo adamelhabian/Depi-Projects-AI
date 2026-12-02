@@ -4,7 +4,7 @@ import { callAi } from '../server/lib/aiClient.mjs';
 import { createHandler } from '../server/http.mjs';
 import { createAutomationRoutes, rosterStudentId } from '../server/routes/automation.mjs';
 import { workspaceResponse } from '../server/workspace.mjs';
-import { alertKeyForDraft, pollAlertStatus } from '../src/data/automationApi.js';
+import { alertKeyForDraft, automationErrorText, pollAlertStatus } from '../src/data/automationApi.js';
 import { applyContent } from '../src/domain/content.js';
 import { applyOperation, createWorkspace, DomainError, requireRule } from '../src/domain/workspace.js';
 
@@ -289,4 +289,13 @@ test('alert polling backs off, stops when delivery settles, caps, and honours ab
   controller.abort();
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(loads, 0);
+});
+
+test('automation error text only promises "nothing was sent" for alert sends', () => {
+  const unavailable = { code: 'AI_UNAVAILABLE' };
+  assert.equal(automationErrorText(unavailable, 'en'), 'The automation service is unavailable. Try again shortly.');
+  assert.equal(automationErrorText(unavailable, 'en', { sending: true }), 'The automation service is unavailable. Try again shortly. Retrying never sends twice.');
+  assert.match(automationErrorText({ code: 'AI_NOT_CONFIGURED' }, 'ar', { sending: true }), /لم يتم إرسال أي شيء\.$/);
+  assert.equal(automationErrorText({ code: 'QUEUE_FULL' }, 'ar', { sending: true }), 'خدمة الأتمتة مشغولة. جرّب بعد دقيقة.');
+  for (const error of [{ code: 'FORBIDDEN' }, null, undefined]) assert.equal(automationErrorText(error, 'en', { sending: true }), null);
 });
