@@ -286,14 +286,14 @@ async function readJson(request) {
 }
 
 // Mirrors server/http.mjs: false means 404, thrown domain errors become { error: { code } }.
-async function invoke(handle, { method = 'GET', path, user, workspace, headers = {}, body, json }) {
+async function invoke(handle, { method = 'GET', path, user, workspace, headers = {}, body, json, defer }) {
   const chunks = json !== undefined ? [Buffer.from(JSON.stringify(json))] : body === undefined ? [] : Array.isArray(body) ? body : [body];
   const request = Object.assign(Readable.from(chunks), { method, headers: { ...(json !== undefined && { 'content-type': 'application/json' }), ...headers } });
   const response = {};
   const url = new URL(path, 'http://localhost');
   const send = (_response, status, payload) => Object.assign(response, { status, body: payload });
   try {
-    const handled = await handle({ request, response, route: `${method} ${url.pathname}`, url, user, workspace, readBody: readJson, send, requireRule, DomainError });
+    const handled = await handle({ request, response, route: `${method} ${url.pathname}`, url, user, workspace, readBody: readJson, send, requireRule, DomainError, defer });
     if (handled === false) return { status: 404, body: { error: { code: 'NOT_FOUND' } } };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
@@ -570,6 +570,193 @@ test('exam jobs start upstream once, poll to exactly one draft, and record failu
   // A PDF that disappeared from storage cannot be sent.
   await rm(join(dataDir, material.path));
   assert.deepEqual(outcome(await start({ ...examRequest, materialId: material.id })), [404, 'UPLOAD_MISSING']);
+});
+
+test('Vercel Cloud mode config reports generation only when defer and cloud credentials are set', async () => {
+  const cloudEnv = {
+    VERCEL: '1',
+    VERCEL_ENV: 'production',
+    BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_secret',
+    EDUWISE_CLOUD_AI_URL: 'https://cloud-ai.test',
+    EDUWISE_CLOUD_RAG_TOKEN: 'cloud-rag-secret',
+  };
+  const workspace = memoryWorkspace(), teacher = workspace.user('teacher');
+  const deferred = [];
+  const defer = promise => deferred.push(promise);
+
+  const handle = createRagRoutes({ env: cloudEnv });
+  const withDefer = await invoke(handle, { path: '/api/rag/config', user: teacher, workspace, defer });
+  assert.equal(withDefer.status, 200);
+  assert.deepEqual(withDefer.body, {
+    upload: 'blob',
+    blobFlow: 'client-token',
+    uploadPrefix: 'uploads/production/user-teacher/',
+    maxBytes: MAX_PDF_BYTES,
+    generation: true,
+  });
+  assert.equal(JSON.stringify(withDefer.body).includes('cloud-rag-secret'), false);
+  assert.equal(JSON.stringify(withDefer.body).includes('vercel_blob_rw_secret'), false);
+
+  const withoutDefer = await invoke(handle, { path: '/api/rag/config', user: teacher, workspace });
+  assert.equal(withoutDefer.status, 200);
+  assert.equal(withoutDefer.body.generation, false);
+
+  for (const missingKey of ['EDUWISE_CLOUD_AI_URL', 'EDUWISE_CLOUD_RAG_TOKEN']) {
+    const partialEnv = { ...cloudEnv };
+    delete partialEnv[missingKey];
+    const partial = await invoke(createRagRoutes({ env: partialEnv }), { path: '/api/rag/config', user: teacher, workspace, defer });
+    assert.equal(partial.status, 200);
+    assert.equal(partial.body.generation, false);
+  }
+});
+
+test('Vercel Cloud mode reserves job, defers runCloudExam to complete or fail, and marks stale cloud- jobs lost', async t => {
+  const cloudEnv = {
+    VERCEL: '1',
+    VERCEL_ENV: 'production',
+    BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_secret',
+    EDUWISE_CLOUD_AI_URL: 'https://cloud-ai.test',
+    EDUWISE_CLOUD_RAG_TOKEN: 'cloud-rag-secret',
+  };
+  const workspace = memoryWorkspace(), teacher = workspace.user('teacher');
+  const blobPath = 'uploads/production/user-teacher/cloud-notes-Ab12.pdf';
+  const signedCalls = [], presignCalls = [], deferred = [];
+  const defer = promise => deferred.push(promise);
+
+  let currentNow = Date.now();
+  const blob = {
+    async get(path) {
+      return path === blobPath ? { statusCode: 200, stream: new Blob([PDF]).stream(), blob: { size: PDF.length } } : null;
+    },
+    async del() {},
+    async issueSignedToken(options) {
+      signedCalls.push(options);
+      return { delegationToken: 'cloud-delegation-token' };
+    },
+    async presignUrl(token, options) {
+      presignCalls.push({ token, options });
+      return { presignedUrl: 'https://store.private.blob.vercel-storage.com/cloud-notes-Ab12.pdf?sig=1' };
+    },
+  };
+
+  let nextAiReply = async () => aiResult();
+  const ai = fakeAi(async (path, options) => nextAiReply(path, options));
+  const handle = createRagRoutes({ env: cloudEnv, blob, callAi: ai.callAi, now: () => currentNow });
+
+  const registered = await invoke(handle, {
+    method: 'POST', path: '/api/rag/materials', user: teacher, workspace,
+    headers: { 'idempotency-key': 'cloud-mat-1' },
+    json: { pathname: blobPath, name: 'Cloud Notes.pdf', subject: 'physics', grade: '12' },
+  });
+  assert.equal(registered.status, 201);
+  const material = registered.body.material;
+
+  const start = (body, { key, withDefer = true } = {}) => invoke(handle, {
+    method: 'POST', path: '/api/rag/exams', user: teacher, workspace,
+    headers: key ? { 'idempotency-key': key } : {},
+    json: body,
+    ...(withDefer && { defer }),
+  });
+  const poll = jobId => invoke(handle, { path: `/api/rag/exams/${jobId}`, user: teacher, workspace });
+
+  // Missing defer without local AI config fails fast before creating a job.
+  assert.deepEqual(outcome(await start({ ...examRequest, materialId: material.id }, { withDefer: false })), [503, 'AI_NOT_CONFIGURED']);
+  // Local-stored materials cannot be used in Cloud Blob mode.
+  const localOnlyState = storedMaterial(workspace.state);
+  const localMaterial = localOnlyState.materials.find(m => m.storage === 'local');
+  const localCheckWorkspace = {
+    ...workspace,
+    read: async user => ({ data: { ...(await workspace.read(user)).data, materials: [...(await workspace.read(user)).data.materials, localMaterial] } }),
+  };
+  assert.deepEqual(outcome(await invoke(handle, {
+    method: 'POST', path: '/api/rag/exams', user: teacher, workspace: localCheckWorkspace,
+    json: { ...examRequest, materialId: localMaterial.id }, defer,
+  })), [503, 'UPLOAD_UNAVAILABLE']);
+  assert.equal(deferred.length, 0);
+  assert.equal(ai.calls.length, 0);
+
+  // Success path: reserves job with cloud- prefix, defers runCloudExam, returns 202 before callAi finishes.
+  let resolveSuccessAi;
+  nextAiReply = () => new Promise(resolve => { resolveSuccessAi = () => resolve(aiResult()); });
+  const started = await start({ ...examRequest, materialId: material.id }, { key: 'cloud-exam-1' });
+  assert.equal(started.status, 202);
+  const job = started.body.job;
+  assert.equal(job.status, 'running');
+  assert.equal(job.upstreamJobId, `cloud-${job.id}`);
+  assert.equal(job.upstreamJobId.startsWith('cloud-'), true);
+  assert.equal(deferred.length, 1);
+  assert.deepEqual(workspace.writes.slice(-2), ['content.rag.start', 'content.rag.submitted']);
+  assert.equal(workspace.state.jobs.find(j => j.id === job.id).status, 'running');
+
+  // Idempotent replay returns 200 with the same job without queueing another deferred task.
+  const replayed = await start({ ...examRequest, materialId: material.id }, { key: 'cloud-exam-1' });
+  assert.deepEqual([replayed.status, replayed.body.job.id, deferred.length], [200, job.id, 1]);
+
+  resolveSuccessAi();
+  await Promise.all(deferred.splice(0));
+  assert.deepEqual(signedCalls, [{
+    pathname: blobPath,
+    operations: ['get'],
+    validUntil: currentNow + 250_000 + 30_000,
+  }]);
+  assert.deepEqual(presignCalls, [{
+    token: { delegationToken: 'cloud-delegation-token' },
+    options: { pathname: blobPath, operation: 'get', access: 'private', useCache: false },
+  }]);
+  assert.deepEqual(ai.calls, [{
+    path: '/api/v1/rag/exams/run',
+    method: 'POST',
+    baseUrl: 'https://cloud-ai.test',
+    token: 'cloud-rag-secret',
+    timeoutMs: 250_000,
+    body: {
+      source_url: 'https://store.private.blob.vercel-storage.com/cloud-notes-Ab12.pdf?sig=1',
+      subject: 'Physics',
+      difficulty: 'Nightmare',
+      question_types: ['MCQ', 'True/False', 'Short Answer', 'Fill in the Blanks', 'Descriptive'],
+      questions_per_type: 2,
+    },
+  }]);
+  assert.equal(workspace.writes.at(-1), 'content.rag.complete');
+  const completedPoll = await poll(job.id);
+  assert.deepEqual([completedPoll.status, completedPoll.body.job.status, completedPoll.body.job.draftId], [200, 'succeeded', `${job.id}-draft`]);
+  const savedDraft = workspace.state.drafts.find(d => d.id === `${job.id}-draft`);
+  assert.ok(savedDraft);
+  assert.deepEqual(savedDraft.questions.map(({ citation, ...q }) => q), ragResultQuestions(aiResult(), canonicalRequest).questions);
+
+  // Failure path: callAi rejection records content.rag.fail with upstream error code.
+  t.mock.method(console, 'warn', () => {});
+  nextAiReply = async () => new DomainError('PROVIDER_ERROR');
+  const failingStart = await start({ ...examRequest, materialId: material.id }, { key: 'cloud-exam-fail' });
+  assert.equal(failingStart.status, 202);
+  const failingJob = failingStart.body.job;
+  assert.equal(failingJob.upstreamJobId.startsWith('cloud-'), true);
+  assert.equal(deferred.length, 1);
+  await Promise.all(deferred.splice(0));
+  assert.equal(workspace.writes.at(-1), 'content.rag.fail');
+  const failedPoll = await poll(failingJob.id);
+  assert.deepEqual([failedPoll.status, failedPoll.body.job.status, failedPoll.body.job.failure], [200, 'failed', 'PROVIDER_ERROR']);
+
+  // Stale cloud- job window: stays running within CLOUD_TIMEOUT_MS + 45_000 and marks JOB_LOST past it.
+  let releasePendingAi;
+  nextAiReply = () => new Promise(resolve => { releasePendingAi = () => resolve(aiResult()); });
+  const staleStart = await start({ ...examRequest, materialId: material.id }, { key: 'cloud-exam-stale' });
+  assert.equal(staleStart.status, 202);
+  const staleJob = staleStart.body.job;
+  const createdMs = Date.parse(staleJob.createdAt);
+
+  currentNow = createdMs + 250_000 + 45_000;
+  const stillRunning = await poll(staleJob.id);
+  assert.deepEqual([stillRunning.status, stillRunning.body.job.status], [200, 'running']);
+
+  currentNow = createdMs + 250_000 + 45_000 + 1;
+  const lostPoll = await poll(staleJob.id);
+  assert.deepEqual([lostPoll.status, lostPoll.body.job.status, lostPoll.body.job.failure], [200, 'failed', 'JOB_LOST']);
+
+  // Resolve the in-flight deferred callAi cleanly so late completion sees JOB_FINISHED and exits without crashing.
+  releasePendingAi();
+  await Promise.all(deferred.splice(0));
+  assert.equal(workspace.state.jobs.find(j => j.id === staleJob.id).failure, 'JOB_LOST');
 });
 
 test('Blob file names are safe, readable and always end in .pdf', () => {

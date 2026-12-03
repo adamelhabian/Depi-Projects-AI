@@ -43,7 +43,7 @@ const statusCodes = {
   AI_UNAVAILABLE: 503, AI_NOT_CONFIGURED: 503, AI_TIMEOUT: 504,
 };
 
-export function createHandler({ workspace, accounts, sessions, secure = false, origin = process.env.EDUFLOW_ORIGIN }) {
+export function createHandler({ workspace, accounts, sessions, secure = false, origin = process.env.EDUFLOW_ORIGIN, defer }) {
   let attempts = 0;
   let attemptsResetAt = 0;
   const cookie = (token, seconds) => `eduflow_session=${token}; Max-Age=${seconds}; Path=/api; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
@@ -85,7 +85,7 @@ export function createHandler({ workspace, accounts, sessions, secure = false, o
       // request themselves so uploads can stream past the JSON body limit.
       requireRule(user, 'AUTH_REQUIRED');
       requireAccountMatch(request, user);
-      const handled = await extension.handle({ request, response, route, url, user, workspace, readBody, send, requireRule, DomainError });
+      const handled = await extension.handle({ request, response, route, url, user, workspace, readBody, send, requireRule, DomainError, defer });
       if (handled !== false) return;
       return send(response, 404, { error: { code: 'NOT_FOUND' } });
     }
