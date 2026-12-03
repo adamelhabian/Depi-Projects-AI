@@ -414,3 +414,24 @@ def test_homework_saved_before_the_listing_upgrade_is_backfilled(client):
         assert "automation_homework_by_student" in indexes
     finally:
         upgraded.close()
+
+
+def test_load_automation_config_supports_inline_json_env(monkeypatch, tmp_path):
+    from src.ai_automation.automation_config import load_automation_config
+
+    monkeypatch.setenv("EDUWISE_AUTOMATION_CONFIG", str(tmp_path / "missing.json"))
+    monkeypatch.setenv(
+        "EDUWISE_AUTOMATION_CONFIG_JSON",
+        json.dumps({
+            "students": {
+                "EF-1001": {
+                    "student_name": "Omar Ahmed",
+                    "guardian_name": "ولي الأمر",
+                    "guardian_chat_id": "884290887",
+                }
+            },
+            "assignments": {},
+        }),
+    )
+    loaded = load_automation_config()
+    assert loaded.students["EF-1001"].guardian_chat_id == "884290887"

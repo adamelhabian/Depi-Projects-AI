@@ -70,5 +70,7 @@ class AutomationConfig(Contract):
 
 
 def load_automation_config() -> AutomationConfig:
+    if inline := os.getenv("EDUWISE_AUTOMATION_CONFIG_JSON"):
+        return AutomationConfig.model_validate_json(inline)
     path = Path(os.getenv("EDUWISE_AUTOMATION_CONFIG") or PROJECT_ROOT / "var" / "automation.json")
     return AutomationConfig.model_validate_json(path.read_text(encoding="utf-8-sig"))
