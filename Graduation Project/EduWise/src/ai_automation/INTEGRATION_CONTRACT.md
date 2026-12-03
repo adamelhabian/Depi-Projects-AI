@@ -201,7 +201,9 @@ n8n receives only the `event_id` in the webhook. It reads the message from `/ale
 
 ## Homework grading
 
-Students send a homework photo to the Telegram bot. The n8n workflow "Vision AI Homework and Quiz Assistant" grades it with Gemini Vision and replies. Backend reads:
+Students send a homework photo to the Telegram bot. The n8n workflow "Vision AI Homework and Quiz Assistant" grades it with Gemini Vision and replies. For a sheet captioned `#HW-01`, once the reply is sent, the workflow saves the grade with `POST /api/v1/homework/submissions` and then confirms delivery with `POST /api/v1/homework/feedback-callback` (callback token). The roster's `HW-01` rubric (version `v2`, four questions worth one mark each) must match the answer key in the workflow. Sheets sent without a code are practice and are not saved. A save failure never blocks the student's reply.
+
+Backend reads:
 
 - `GET /api/v1/homework/students/{student_id}/submissions?limit=20&before=<cursor>` (operator token): graded submissions, newest first, with `next_before` for the next page.
 - `GET /api/v1/homework/submissions/{submission_id}` (operator token): one submission.
