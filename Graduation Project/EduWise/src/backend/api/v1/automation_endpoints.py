@@ -50,9 +50,9 @@ bearer = HTTPBearer(auto_error=False)
 def _require_token(variable: str, credentials: HTTPAuthorizationCredentials | None) -> None:
     expected = os.getenv(variable)
     if not expected:
-        raise HTTPException(503, "Automation credentials are not configured")
+        raise HTTPException(503, "API credentials are not configured")
     if not credentials or not compare_digest(credentials.credentials.encode(), expected.encode()):
-        raise HTTPException(401, "Invalid automation credentials", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Invalid API credentials", headers={"WWW-Authenticate": "Bearer"})
 
 
 def require_operator(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> None:
