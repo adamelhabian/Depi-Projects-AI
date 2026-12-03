@@ -46,8 +46,9 @@ def test_dropout_scores_attendance_only(client):
     assert body["dropout_level"] in ("low", "moderate", "high")
     assert set(body["dropout_category"]) == {"en", "ar"}
     assert body["inputs"]["used"] == {"attendance_rate": 0.5, "missed_sessions_count": 4}
-    named = {f["feature"] for f in body["top_risk_factors"] + body["top_protective_factors"]}
-    assert named <= {"attendance_rate", "missed_sessions_count", "engagement_index", "absence_ratio"}
+    named = [f["feature"] for f in body["top_risk_factors"] + body["top_protective_factors"]]
+    assert named == ["attendance"]  # the attendance family is reported as one factor
+    assert body["top_risk_factors"][0]["impact"] > 0
 
 
 def test_dropout_ranks_struggling_above_strong(client):
@@ -65,6 +66,26 @@ def test_segment_names_the_profile(client):
     assert strong["label"]["en"] == "Engaged achievers"
     assert 0 < weak["share"] < 1 and set(weak["description"]) == {"en", "ar"}
     assert "fee_delayed_days" in weak["inputs"]["not_recorded"]
+
+
+def test_segment_with_attendance_only_follows_the_recorded_values(client):
+    def label(rate, missed):
+        body = {"student_id": "x", "group_id": "group-1", "attendance_rate": rate, "missed_sessions_count": missed}
+        result = client.post(f"{INSIGHTS}/segment", json=body, headers=AUTH).json()
+        assert result["matched_on"] == "recorded measurements only"
+        return result["label"]["en"]
+
+    assert label(0.3, 6) == "Needs support"
+    assert label(1.0, 0) == "Engaged achievers"
+
+
+def test_absences_never_lower_dropout_risk(client):
+    def impact(rate, missed):
+        body = {"student_id": "x", "attendance_rate": rate, "missed_sessions_count": missed}
+        result = client.post(f"{INSIGHTS}/dropout", json=body, headers=AUTH).json()
+        return sum(f["impact"] for f in result["top_risk_factors"] + result["top_protective_factors"])
+
+    assert impact(0.0, 8) > impact(0.5, 4) > impact(1.0, 0)
 
 
 def test_segment_catalog_covers_every_cluster():
