@@ -288,6 +288,8 @@ test('dropout and segment send the saved snapshot to the insights routes and res
   assert.equal(dropout.payload.dropout.level, 'low');
   assert.equal(dropout.payload.dropout.riskFactors[0].feature, 'engagement_index');
   assert.equal(dropout.payload.dropout.debug, undefined);
+  const limited = fakeModel(() => ({ ...DROPOUT, dropout_level: 'insufficient', dropout_category: { en: 'Not enough data for a dropout estimate', ar: 'بيانات غير كافية لتقدير خطر الانسحاب' } }));
+  assert.equal((await call(limited.routes, { route: 'POST /api/risk/dropout' })).sent[0].payload.dropout.level, 'insufficient');
   const segment = (await call(routes, { route: 'POST /api/risk/segment' })).sent[0];
   assert.deepEqual(segment.payload.segment.label, SEGMENT.label);
   assert.equal(segment.payload.segment.share, 0.412);
