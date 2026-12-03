@@ -23,7 +23,11 @@ test('prototype graphs use native providers and a single Telegram trigger', () =
     assert.equal(workflow.settings.saveDataSuccessExecution, 'none');
     assert.equal(workflow.settings.saveDataErrorExecution, 'none');
     assert.ok(workflow.nodes.some(node => node.type.endsWith('.googleGemini')));
-    assert.ok(workflow.nodes.every(node => !node.type.endsWith('.httpRequest')));
+    for (const node of workflow.nodes.filter(node => node.type.endsWith('.httpRequest'))) {
+      assert.equal(workflow, homework, 'only the homework graph calls the EduWise API');
+      assert.match(node.parameters.url, /^https:\/\/eduwise-api-production\.up\.railway\.app\/api\/v1\/homework\/(submissions|feedback-callback)$/);
+      assert.equal(node.credentials.httpBearerAuth.name, 'EduWise Automation Callback');
+    }
     for (const [name, connection] of Object.entries(workflow.connections)) {
       assert.ok(nodes.has(name));
       for (const edge of (connection.main ?? []).flat().filter(Boolean)) assert.ok(nodes.has(edge.node));
@@ -665,7 +669,7 @@ test('Telegram rich message node is configured with RTL and fallback error conne
 
   // Verify duplicate prevention (output 0 goes only to notice cleanup, never to Send Student Telegram Feedback)
   const richOutputs = homework.connections['Send Rich Student Feedback'].main;
-  assert.deepEqual(richOutputs[0].map(c => c.node), ['Should Delete Notice?'], 'Success branch must only clean up the notice');
+  assert.deepEqual(richOutputs[0].map(c => c.node), ['Should Delete Notice?', 'Graded HW-01?'], 'Success branch cleans up the notice and saves the grade');
 
   // Verify fallback connection on error (output 1 connects to Send Student Telegram Feedback)
   assert.equal(richOutputs[1][0].node, 'Send Student Telegram Feedback', 'Error branch must route to fallback HTML node');
@@ -770,4 +774,42 @@ test('Fourier transform and mixed Arabic-LaTeX solutions render equations in tg-
   assert.ok(!rich.match(/(?<!\\)mathcal\{F\}/), 'Must not contain un-backslashed mathcal{F}');
 });
 
+test('graded #HW-01 sheets are saved to the EduWise API after the student gets the reply', async () => {
+  const route = {route: 'homework', chat_id: '884290887', file_id: 'f', assignment_code: 'HW-01'};
+  const trigger = {message: {message_id: 77, from: {id: 884290887}}};
+  const built = await run(homework, 'Build Gemini Vision Request', {}, {'Route Private Telegram Message': route},
+    {getBinaryDataBuffer: async () => Buffer.from([0xff, 0xd8, 0xff, 0])}, {data: {}});
+  const marks = [
+    {question_id: '1', status: 'scored', earned: 1, observed: 'x = 4', feedback_ar: '', solution_ar: ''},
+    {question_id: '2', status: 'scored', earned: 0.5, observed: '6x', feedback_ar: 'نسيت مشتقة 5x.', solution_ar: ''},
+    {question_id: '3', status: 'unanswered', earned: 0, observed: '', feedback_ar: '', solution_ar: ''},
+    {question_id: '4', status: 'scored', earned: 1, observed: '45°', feedback_ar: '', solution_ar: ''},
+  ];
+  const grade = (input, previous) => run(homework, 'Format Feedback and Payload', candidate(JSON.stringify({questions: marks})),
+    {'Build Gemini Vision Request': built[0].json, 'Route Private Telegram Message': input, ...previous});
 
+  const items = await grade(route, {'Telegram Photo Trigger': trigger});
+  const payload = items[0].json.api_payload;
+  assert.deepEqual({...payload, result: undefined}, {telegram_user_id: '884290887', message_id: 77, assignment_code: 'HW-01',
+    rubric_version: 'v2', model: 'gemini-3.5-flash-lite', result: undefined});
+  assert.deepEqual(payload.result.questions.map(q => [q.question_id, q.status, q.earned_score]),
+    [['1', 'scored', 1], ['2', 'scored', 0.5], ['3', 'unanswered', 0], ['4', 'scored', 1]]);
+  assert.equal(payload.result.questions[1].explanation_ar, 'نسيت مشتقة 5x.');
+  assert.ok(items.slice(1).every(item => item.json.api_payload === null));
+
+  const practice = await grade({...route, assignment_code: 'PRACTICE'}, {'Telegram Photo Trigger': trigger});
+  assert.equal(practice[0].json.api_payload, null);
+
+  const node = name => homework.nodes.find(n => n.name === name);
+  assert.ok(['Graded HW-01?', 'Save Graded Homework', 'Confirm Homework Feedback'].every(name => node(name).executeOnce));
+  assert.equal(node('Save Graded Homework').onError, 'continueErrorOutput');
+  assert.equal(node('Confirm Homework Feedback').onError, 'continueErrorOutput');
+  assert.equal(homework.connections['Graded HW-01?'].main[0][0].node, 'Save Graded Homework');
+  assert.equal(homework.connections['Save Graded Homework'].main[0][0].node, 'Confirm Homework Feedback');
+  assert.equal(homework.connections['Save Graded Homework'].main[1][0].node, 'Ignore Homework Save Error');
+  const body = raw => new Function('$', `return (${raw.replace(/^=\{\{\s*|\s*\}\}$/g, '')});`)(
+    () => ({first: () => ({json: {api_payload: payload}})}));
+  assert.deepEqual(JSON.parse(body(node('Save Graded Homework').parameters.jsonBody)), payload);
+  assert.deepEqual(JSON.parse(body(node('Confirm Homework Feedback').parameters.jsonBody)),
+    {telegram_user_id: '884290887', message_id: 77, assignment_code: 'HW-01', status: 'telegram_accepted'});
+});
