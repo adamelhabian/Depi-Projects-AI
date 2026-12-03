@@ -14,3 +14,6 @@
 /deploy
 *.ogg
 *.md
+# .gitignore drops storage/**; the trained pipelines there are force-tracked and must ship.
+!/storage/models/
+!/storage/models/*.joblib

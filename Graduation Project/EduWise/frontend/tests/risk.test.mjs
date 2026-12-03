@@ -262,3 +262,42 @@ test('api/risk/[action].js re-exports the Vercel handler for evaluate and simula
     assert.deepEqual([response.status, response.body], [503, { error: { code: 'API_UNAVAILABLE' } }]);
   }
 });
+
+// What the Python insights routes answer (src/backend/api/v1/insights_endpoints.py).
+const DROPOUT = {
+  student_id: 'student-1', model_version: 'dropout-risk-v1-test', dropout_probability: 0.0456, dropout_threshold: 0.4971,
+  likely_to_drop_out: false, dropout_level: 'low', dropout_category: { en: 'Low dropout risk', ar: 'خطر انسحاب منخفض' },
+  top_risk_factors: [{ feature: 'engagement_index', label: { en: 'Engagement', ar: 'الالتزام' }, impact: 0.409 }],
+  top_protective_factors: [{ feature: 'absence_ratio', label: { en: 'Absence ratio', ar: 'نسبة الغياب' }, impact: -0.116 }],
+  recommended_action: { en: 'Keep the regular follow-up.', ar: 'الاستمرار في المتابعة المعتادة.' },
+  inputs: { used: { attendance_rate: 0.25, missed_sessions_count: 3 }, not_recorded: ['fee_delayed_days'] },
+};
+const SEGMENT = {
+  student_id: 'student-1', model_version: 'student-segmentation-v1-test', segment: 2,
+  label: { en: 'Needs support', ar: 'يحتاجون دعماً' }, description: { en: 'Plan extra follow-up.', ar: 'متابعة إضافية.' },
+  share: 0.412, profile: { attendance_rate: 0.61, average_quiz_score: 52.3 },
+  inputs: { used: { attendance_rate: 0.25, missed_sessions_count: 3 }, not_recorded: ['fee_delayed_days'] },
+};
+
+test('dropout and segment send the saved snapshot to the insights routes and reshape the answer', async () => {
+  const { calls, routes } = fakeModel(path => (path.endsWith('/dropout') ? { ...DROPOUT, debug: 'x' } : SEGMENT));
+  const forged = { studentId: 'student-1', attendance_rate: 1 };
+  const dropout = (await call(routes, { route: 'POST /api/risk/dropout', body: forged })).sent[0];
+  assert.equal(dropout.status, 200);
+  assert.equal(dropout.payload.dropout.probability, 0.0456);
+  assert.equal(dropout.payload.dropout.level, 'low');
+  assert.equal(dropout.payload.dropout.riskFactors[0].feature, 'engagement_index');
+  assert.equal(dropout.payload.dropout.debug, undefined);
+  const segment = (await call(routes, { route: 'POST /api/risk/segment' })).sent[0];
+  assert.deepEqual(segment.payload.segment.label, SEGMENT.label);
+  assert.equal(segment.payload.segment.share, 0.412);
+  assert.deepEqual(calls.map(c => [c.path, c.body]), [['/api/v1/insights/dropout', SNAPSHOT], ['/api/v1/insights/segment', SNAPSHOT]]);
+  assert.ok(calls.every(c => c.token === 'risk-secret'));
+});
+
+test('dropout and segment reject malformed upstream answers and students without records', async () => {
+  const bad = { route: 'POST /api/risk/dropout' };
+  await assert.rejects(call(fakeModel(() => ({ ...DROPOUT, dropout_level: 'severe' })).routes, bad), { code: 'AI_UNAVAILABLE' });
+  await assert.rejects(call(fakeModel(() => ({ ...SEGMENT, share: 7 })).routes, { route: 'POST /api/risk/segment' }), { code: 'AI_UNAVAILABLE' });
+  await assert.rejects(call(fakeModel().routes, { route: 'POST /api/risk/segment', body: { studentId: 'student-2' } }), { code: 'INSUFFICIENT_DATA' });
+});
