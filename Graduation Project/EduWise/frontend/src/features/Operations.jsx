@@ -35,7 +35,7 @@ function EnrollmentForm({ student }) {
       <Field label={t('Start date', 'تاريخ البداية')}><input type="date" required value={startDate} onChange={e => setStart(e.target.value)} /></Field>
       <Field label={t('End date · optional', 'تاريخ النهاية · اختياري')}><input type="date" value={endDate} onChange={e => setEnd(e.target.value)} /></Field>
       {dateError && <p role="alert" className="form-error">{dateError}</p>}
-      <Feedback action={action} /><Submit action={{ ...action, busy: action.busy || Boolean(dateError) }}>{t('Add enrollment', 'إضافة اشتراك')}</Submit>
+      <Feedback action={action} /><Submit action={action} disabled={Boolean(dateError)}>{t('Add enrollment', 'إضافة اشتراك')}</Submit>
     </form><p className="info-note">{t('Enrollment defines session eligibility. A payment is not an enrollment; outstanding fees do not automatically block attendance.', 'الاشتراك يحدد أهلية حضور الحصص. التحصيل مش اشتراك، والمتأخرات لا تمنع الحضور تلقائياً.')}</p>
   </div>;
 }
