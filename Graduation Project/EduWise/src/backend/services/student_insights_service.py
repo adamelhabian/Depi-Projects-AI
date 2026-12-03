@@ -70,12 +70,16 @@ DROPOUT_SOURCES = {
     "academic_mean": SCORES,
     "absence_ratio": ("missed_sessions_count",),
 }
+ATTENDANCE_ONLY = {"attendance_rate", "missed_sessions_count"}
 DROPOUT_LEVELS = {
+    "insufficient": ("Not enough data for a dropout estimate", "بيانات غير كافية لتقدير خطر الانسحاب"),
     "low": ("Low dropout risk", "خطر انسحاب منخفض"),
     "moderate": ("Moderate dropout risk", "خطر انسحاب متوسط"),
     "high": ("High dropout risk", "خطر انسحاب مرتفع"),
 }
 DROPOUT_ACTIONS = {
+    "insufficient": ("Record homework, quiz or fee data to estimate dropout risk.",
+                     "سجّل الواجبات أو الكويزات أو المصروفات لتقدير خطر الانسحاب."),
     "low": ("Keep the regular follow-up.", "الاستمرار في المتابعة المعتادة."),
     "moderate": ("Check in with the student and guardian this week.", "التواصل مع الطالب وولي الأمر خلال هذا الأسبوع."),
     "high": ("Call the guardian and agree on a retention plan.", "الاتصال بولي الأمر والاتفاق على خطة للاستمرار."),
@@ -149,9 +153,13 @@ def predict_dropout(features: dict) -> dict:
     frame = _numeric_frame(features, tuple(model.features))
     probability = float(model.probabilities(frame)[0])
     flagged = probability >= model.threshold
-    level = "high" if flagged else "moderate" if probability >= DROPOUT_WATCH_FROM else "low"
-
     used = {key: features[key] for key in DROPOUT_EVIDENCE if features.get(key) is not None}
+    # With attendance alone the other inputs are imputed as average, which pulls the probability
+    # down; below the threshold that is not evidence of low risk, so say the data is not enough.
+    limited = set(used) <= ATTENDANCE_ONLY
+    level = ("high" if flagged else "insufficient" if limited
+             else "moderate" if probability >= DROPOUT_WATCH_FROM else "low")
+
     observed = set(used)
     observed |= {key for key, sources in DROPOUT_SOURCES.items() if observed.intersection(sources)}
     if sum(key in used for key in QUIZZES) >= 2:

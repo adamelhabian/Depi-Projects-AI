@@ -26,6 +26,7 @@ export const MEASUREMENTS = {
 };
 const FACTORS = new Set([...Object.keys(MEASUREMENTS), 'quiz_trend']);
 const LEVELS = new Set(['low', 'moderate', 'high']);
+const DROPOUT_LEVELS = new Set([...LEVELS, 'insufficient']); // attendance alone, below the threshold
 const actions = new Map([
   ['POST /api/risk/evaluate', 'evaluate'], ['POST /api/risk/simulate', 'simulate'],
   ['POST /api/risk/dropout', 'dropout'], ['POST /api/risk/segment', 'segment'],
@@ -96,7 +97,7 @@ const copyText = value => ({ en: value.en, ar: value.ar });
 
 function dropout(raw, studentId) {
   expect(isObject(raw) && unit(raw.dropout_probability) && unit(raw.dropout_threshold)
-    && typeof raw.likely_to_drop_out === 'boolean' && LEVELS.has(raw.dropout_level) && localized(raw.dropout_category)
+    && typeof raw.likely_to_drop_out === 'boolean' && DROPOUT_LEVELS.has(raw.dropout_level) && localized(raw.dropout_category)
     && localized(raw.recommended_action) && isObject(raw.inputs) && numbers(raw.inputs.used) && texts(raw.inputs.not_recorded));
   return {
     studentId, probability: raw.dropout_probability, threshold: raw.dropout_threshold,

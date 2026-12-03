@@ -10,7 +10,7 @@ The system integrates Machine Learning, AI, and automation to improve educationa
 
 [Sign in to EduFlow AI](https://eduflow-ai-brand.vercel.app/) to access the shared workspace. The [sample workspace](https://eduflow-ai-brand.vercel.app/?mode=demo#overview) runs with sample data in the browser.
 
-The [AI automation module documentation](src/ai_automation/README.md) and [n8n automation runbook](src/ai_automation/n8n_ai_automation_plan.md) explain how to configure and verify Telegram guardian alerts and Gemini-assisted homework grading.
+The [operations runbook](RUNBOOK.md) covers hosting, secrets, tests, deployment, moving n8n to another account and the demo checklist. The [AI automation module documentation](src/ai_automation/README.md) and [n8n automation runbook](src/ai_automation/n8n_ai_automation_plan.md) explain how to configure and verify Telegram guardian alerts and Gemini-assisted homework grading.
 
 ## 2. System Users
 
