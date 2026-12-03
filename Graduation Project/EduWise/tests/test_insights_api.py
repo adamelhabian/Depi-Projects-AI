@@ -43,7 +43,9 @@ def test_dropout_scores_attendance_only(client):
     assert body["student_id"] == "EF-1001"
     assert 0 <= body["dropout_probability"] <= 1
     assert body["likely_to_drop_out"] == (body["dropout_probability"] >= body["dropout_threshold"])
-    assert body["dropout_level"] in ("low", "moderate", "high")
+    # Attendance alone is not enough to call the risk low; only a flagged score is reported as high.
+    assert body["dropout_level"] == ("high" if body["likely_to_drop_out"] else "insufficient")
+    assert body["dropout_category"]["en"] in ("Not enough data for a dropout estimate", "High dropout risk")
     assert set(body["dropout_category"]) == {"en", "ar"}
     assert body["inputs"]["used"] == {"attendance_rate": 0.5, "missed_sessions_count": 4}
     named = [f["feature"] for f in body["top_risk_factors"] + body["top_protective_factors"]]
@@ -114,3 +116,9 @@ def test_model_failure_is_503(client, route, target):
     with patch.object(insights, target, side_effect=RuntimeError("broken artifact")):
         response = client.post(f"{INSIGHTS}/{route}", json=ATTENDANCE_ONLY, headers=AUTH)
     assert response.status_code == 503 and response.json()["detail"]["code"] == "MODEL_UNAVAILABLE"
+
+
+def test_dropout_levels_with_more_evidence(client):
+    weak = client.post(f"{INSIGHTS}/dropout", json=STRUGGLING, headers=AUTH).json()
+    strong = client.post(f"{INSIGHTS}/dropout", json=STRONG, headers=AUTH).json()
+    assert weak["dropout_level"] == "high" and strong["dropout_level"] == "low"
