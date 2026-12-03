@@ -27,6 +27,8 @@ const UPSTREAM_JOB_ID = /^[\w-]{8,64}$/;
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
 const TOKEN_LIFETIME_MS = 10 * 60_000;
 const AI_START_TIMEOUT_MS = 120_000;
+const CLOUD_TIMEOUT_MS = 250_000;
+const CLOUD_JOB_PREFIX = "cloud-";
 // Codes raised here whose HTTP status differs from the server's default of 422.
 const STATUS = {
   UPLOAD_UNAVAILABLE: 503, UPLOAD_PATH: 403, UPLOAD_MISSING: 404, PDF_TOO_LARGE: 413,
@@ -34,10 +36,13 @@ const STATUS = {
 };
 
 // The Blob SDK loads on first use, so the local server never needs it.
-const sdk = (entry, name) => async (...args) => (await import(entry))[name](...args);
+const storeSdk = () => import('@vercel/blob');
+const clientSdk = () => import('@vercel/blob/client');
+const sdk = (load, name) => async (...args) => (await load())[name](...args);
 const vercelBlob = {
-  get: sdk('@vercel/blob', 'get'), del: sdk('@vercel/blob', 'del'), issueSignedToken: sdk('@vercel/blob', 'issueSignedToken'),
-  handleUpload: sdk('@vercel/blob/client', 'handleUpload'), handleUploadPresigned: sdk('@vercel/blob/client', 'handleUploadPresigned'),
+  get: sdk(storeSdk, 'get'), del: sdk(storeSdk, 'del'), issueSignedToken: sdk(storeSdk, 'issueSignedToken'),
+  presignUrl: sdk(storeSdk, 'presignUrl'),
+  handleUpload: sdk(clientSdk, 'handleUpload'), handleUploadPresigned: sdk(clientSdk, 'handleUploadPresigned'),
 };
 
 /**
@@ -198,12 +203,15 @@ export function createRagRoutes({ callAi = defaultCallAi, blob = vercelBlob, env
   }
   const readBlob = path => storage(() => blob.get(path, { access: 'private', useCache: false, headers: { 'Accept-Encoding': 'identity' } }));
 
-  function config({ response, user, send }) {
+  const cloudConfigured = defer => Boolean(defer && env.EDUWISE_CLOUD_AI_URL && env.EDUWISE_CLOUD_RAG_TOKEN);
+  const localConfigured = () => Boolean(env.EDUWISE_AI_API_URL && env.EDUWISE_RAG_TOKEN);
+
+  function config({ response, user, send, defer }) {
     const mode = uploadMode(env);
     send(response, 200, {
       upload: mode.upload, blobFlow: mode.flow,
       uploadPrefix: mode.upload === 'unavailable' ? null : `uploads/${mode.scope}/${user.id}/`,
-      maxBytes: MAX_PDF_BYTES, generation: Boolean(env.EDUWISE_AI_API_URL && env.EDUWISE_RAG_TOKEN),
+      maxBytes: MAX_PDF_BYTES, generation: cloudConfigured(defer) || localConfigured(),
     });
   }
 
@@ -317,7 +325,28 @@ export function createRagRoutes({ callAi = defaultCallAi, blob = vercelBlob, env
     return storage(() => readStream(stored.stream, MAX_PDF_BYTES));
   }
 
-  async function startExam({ request, response, user, workspace, readBody, send }) {
+  async function runCloudExam(workspace, user, job, material, exam) {
+    try {
+      const token = await blob.issueSignedToken({
+        pathname: material.path, operations: ['get'], validUntil: now() + CLOUD_TIMEOUT_MS + 30_000,
+      });
+      const { presignedUrl } = await blob.presignUrl(token, { pathname: material.path, operation: 'get', access: 'private', useCache: false });
+      const result = await callAi('/api/v1/rag/exams/run', {
+        method: 'POST', baseUrl: env.EDUWISE_CLOUD_AI_URL, token: env.EDUWISE_CLOUD_RAG_TOKEN, timeoutMs: CLOUD_TIMEOUT_MS,
+        body: {
+          source_url: presignedUrl, subject: exam.subject, difficulty: RAG_DIFFICULTIES[exam.difficulty],
+          question_types: exam.questionTypes.map(type => RAG_QUESTION_TYPES[type]), questions_per_type: exam.count,
+        },
+      });
+      await finish(workspace, user, job, 'content.rag.complete', serverInput({ jobId: job.id }, { result }), 'save');
+    } catch (error) {
+      const code = failureCode(error?.code);
+      console.warn('Cloud exam failed', job.id, code);
+      await finish(workspace, user, job, 'content.rag.fail', serverInput({ jobId: job.id, code }), 'fail');
+    }
+  }
+
+  async function startExam({ request, response, user, workspace, readBody, send, defer }) {
     const requestKey = requestKeyOf(request);
     const body = await readBody(request);
     const { data } = await workspace.read(user);
@@ -332,13 +361,18 @@ export function createRagRoutes({ callAi = defaultCallAi, blob = vercelBlob, env
     };
     const started = replay(data);
     if (started) return send(response, 200, { job: started });
-    requireRule(env.EDUWISE_AI_API_URL && env.EDUWISE_RAG_TOKEN, 'AI_NOT_CONFIGURED');
-    const form = new FormData();
-    form.append('file', new Blob([await loadPdf(material)], { type: PDF_TYPE }), 'source.pdf');
-    form.append('subject', exam.subject);
-    form.append('difficulty', RAG_DIFFICULTIES[exam.difficulty]);
-    for (const type of exam.questionTypes) form.append('question_types', RAG_QUESTION_TYPES[type]);
-    form.append('questions_per_type', String(exam.count));
+    const cloud = cloudConfigured(defer);
+    requireRule(cloud || localConfigured(), 'AI_NOT_CONFIGURED');
+    if (cloud) requireRule(material.storage === 'blob' && hasBlobAccess(), 'UPLOAD_UNAVAILABLE');
+    let form;
+    if (!cloud) {
+      form = new FormData();
+      form.append('file', new Blob([await loadPdf(material)], { type: PDF_TYPE }), 'source.pdf');
+      form.append('subject', exam.subject);
+      form.append('difficulty', RAG_DIFFICULTIES[exam.difficulty]);
+      for (const type of exam.questionTypes) form.append('question_types', RAG_QUESTION_TYPES[type]);
+      form.append('questions_per_type', String(exam.count));
+    }
     // Reserve the request in the workspace before calling AI. Separate Vercel
     // invocations with the same key then share the saved job and one submission.
     const jobId = `rag-${randomUUID()}`;
@@ -353,6 +387,15 @@ export function createRagRoutes({ callAi = defaultCallAi, blob = vercelBlob, env
       return send(response, 200, { job: existing });
     }
     const job = reserved.data.jobs.find(j => j.id === jobId);
+    if (cloud) {
+      const submitted = await finish(workspace, user, job, 'content.rag.submitted', serverInput({
+        jobId, upstreamJobId: CLOUD_JOB_PREFIX + jobId,
+      }), 'submit');
+      defer(runCloudExam(workspace, user, submitted, material, exam).catch(() => {
+        console.error('Cloud exam state could not be saved', jobId);
+      }));
+      return send(response, 202, { job: submitted });
+    }
     let upstream;
     try {
       upstream = await ai('/api/v1/rag/exams', { method: 'POST', body: form, timeoutMs: AI_START_TIMEOUT_MS });
@@ -393,6 +436,11 @@ export function createRagRoutes({ callAi = defaultCallAi, blob = vercelBlob, env
       return send(response, 200, { job: lost });
     }
     if (job.status !== 'running') return send(response, 200, { job });
+    if (job.upstreamJobId?.startsWith(CLOUD_JOB_PREFIX)) {
+      if (now() - Date.parse(job.createdAt) <= CLOUD_TIMEOUT_MS + 45_000) return send(response, 200, { job });
+      const expired = await finish(workspace, user, job, 'content.rag.fail', serverInput({ jobId, code: 'JOB_LOST' }), 'expire-cloud');
+      return send(response, 200, { job: expired });
+    }
     let upstream;
     try {
       upstream = await ai(`/api/v1/rag/exams/${encodeURIComponent(job.upstreamJobId)}`, { timeoutMs: 15_000 });

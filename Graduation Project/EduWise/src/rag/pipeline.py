@@ -134,7 +134,7 @@ def generate_exam(
 ) -> dict[str, Any]:
     """Run retrieval and generation only, without writing any exam files."""
 
-    cfg.validate()
+    cfg.validate(require_groq=llm_client is None, require_gemini=embedder is None)
 
     active_difficulty = (
         difficulty if difficulty is not None else cfg.default_difficulty

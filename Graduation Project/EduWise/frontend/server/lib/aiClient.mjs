@@ -12,6 +12,7 @@ function upstreamCode(status, detail) {
   if (status === 413) return code || 'PAYLOAD_TOO_LARGE';
   if (status === 422) return code || 'VALIDATION';
   if (status === 429) return 'QUEUE_FULL';
+  if (status === 503 && ['PROVIDER_ERROR', 'AI_NOT_CONFIGURED'].includes(code)) return code;
   return 'AI_UNAVAILABLE';
 }
 

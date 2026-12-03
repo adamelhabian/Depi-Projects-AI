@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import riskActionHandler from '../api/risk/[action].js';
 import { createHandler } from '../server/http.mjs';
 import { callAi } from '../server/lib/aiClient.mjs';
 import { studentSnapshot } from '../server/lib/studentSnapshot.mjs';
 import { createRiskRoutes, validImprovements } from '../server/routes/risk.mjs';
+import vercelHandler from '../server/vercel.mjs';
 import { createWorkspace, DomainError, projectWorkspace, requireRule } from '../src/domain/workspace.js';
 
 // Sample workspace: student-1 is in group-1 and student-3 in group-3; the teacher
@@ -220,5 +222,43 @@ test('through the server, upstream failures become BFF codes and the token stays
   delete process.env.EDUWISE_RISK_TOKEN;
   const calls = seen.length;
   assert.deepEqual(await post('/api/risk/evaluate', { studentId: 'student-1' }), [503, { error: { code: 'AI_NOT_CONFIGURED' } }]);
+  assert.deepEqual(await post('/api/risk/unknown', { studentId: 'student-1' }), [404, { error: { code: 'NOT_FOUND' } }]);
   assert.equal(seen.length, calls);
+});
+
+test('api/risk/[action].js re-exports the Vercel handler for evaluate and simulate', async t => {
+  assert.equal(typeof riskActionHandler, 'function');
+  assert.equal(riskActionHandler, vercelHandler);
+
+  const saved = {
+    auth: process.env.EDUFLOW_AUTH,
+    previewAuth: process.env.EDUFLOW_PREVIEW_AUTH,
+    blobToken: process.env.BLOB_READ_WRITE_TOKEN,
+    blobStore: process.env.BLOB_STORE_ID,
+  };
+  t.after(() => {
+    for (const [key, value] of [
+      ['EDUFLOW_AUTH', saved.auth],
+      ['EDUFLOW_PREVIEW_AUTH', saved.previewAuth],
+      ['BLOB_READ_WRITE_TOKEN', saved.blobToken],
+      ['BLOB_STORE_ID', saved.blobStore],
+    ]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  delete process.env.EDUFLOW_AUTH;
+  delete process.env.EDUFLOW_PREVIEW_AUTH;
+  delete process.env.BLOB_READ_WRITE_TOKEN;
+  delete process.env.BLOB_STORE_ID;
+
+  for (const path of ['/api/risk/evaluate', '/api/risk/simulate']) {
+    const request = Object.assign(Readable.from([]), {
+      method: 'POST',
+      url: path,
+      headers: { host: 'localhost' },
+    });
+    const response = fakeResponse();
+    await riskActionHandler(request, response);
+    assert.deepEqual([response.status, response.body], [503, { error: { code: 'API_UNAVAILABLE' } }]);
+  }
 });
