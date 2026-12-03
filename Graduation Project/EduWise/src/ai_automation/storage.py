@@ -24,9 +24,12 @@ CREATE TABLE IF NOT EXISTS automation_homework (
     submission_id TEXT PRIMARY KEY,
     record TEXT NOT NULL,
     feedback_status TEXT NOT NULL DEFAULT 'pending',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    student_id TEXT
 );
 """
+# PRAGMA user_version of a database whose migrations have all been applied.
+_SCHEMA_VERSION = 1
 
 
 class AutomationConflict(ValueError):
@@ -35,6 +38,35 @@ class AutomationConflict(ValueError):
 
 def _encode(value: dict[str, Any]) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    """Upgrade databases created by earlier releases; a no-op once they are current."""
+    if db.execute("PRAGMA user_version").fetchone()[0] >= _SCHEMA_VERSION:
+        return
+    db.execute("BEGIN IMMEDIATE")  # Serializes concurrent upgrades; re-check under the write lock.
+    try:
+        if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+            # 1: homework rows carry their roster student ID so staff can list them per student.
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(automation_homework)")}
+            if "student_id" not in columns:
+                db.execute("ALTER TABLE automation_homework ADD COLUMN student_id TEXT")
+            rows = db.execute(
+                "SELECT submission_id, record FROM automation_homework WHERE student_id IS NULL"
+            ).fetchall()
+            db.executemany(
+                "UPDATE automation_homework SET student_id = ? WHERE submission_id = ?",
+                [(json.loads(row["record"]).get("student_id"), row["submission_id"]) for row in rows],
+            )
+            # Index entries end with the rowid, so this also serves newest-first keyset pages.
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS automation_homework_by_student ON automation_homework (student_id)"
+            )
+            db.execute("PRAGMA user_version = 1")
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
 
 
 @contextmanager
@@ -46,6 +78,7 @@ def _connection():
     db.row_factory = sqlite3.Row
     try:
         db.executescript(_SCHEMA)
+        _migrate(db)
         with db:
             yield db
     finally:
@@ -117,11 +150,42 @@ def get_homework(submission_id: str) -> dict | None:
         return {**json.loads(row["record"]), "feedback_status": row["feedback_status"]} if row else None
 
 
+def list_student_homework(student_id: str, limit: int, before: int | None = None) -> tuple[list[dict], int | None]:
+    """Return one page of a student's graded submissions, newest first.
+
+    Each item is the stored grade record plus its ``seq`` (insertion order),
+    ``feedback_status`` and ISO 8601 UTC ``created_at``. Pass the returned
+    cursor as ``before`` to read the next page; it is None on the last page.
+    """
+    query = (
+        "SELECT rowid AS seq, record, feedback_status, strftime('%Y-%m-%dT%H:%M:%SZ', created_at) AS created_at "
+        "FROM automation_homework WHERE student_id = ?"
+    )
+    parameters: list[Any] = [student_id]
+    if before is not None:
+        query += " AND rowid < ?"
+        parameters.append(before)
+    query += " ORDER BY rowid DESC LIMIT ?"
+    parameters.append(limit + 1)
+    with _connection() as db:
+        rows = db.execute(query, parameters).fetchall()
+    items = [
+        {
+            **json.loads(row["record"]),
+            "seq": row["seq"],
+            "feedback_status": row["feedback_status"],
+            "created_at": row["created_at"],
+        }
+        for row in rows[:limit]
+    ]
+    return items, (items[-1]["seq"] if len(rows) > limit else None)
+
+
 def save_homework(submission_id: str, record: dict) -> tuple[dict, bool]:
     with _connection() as db:
         created = db.execute(
-            "INSERT INTO automation_homework (submission_id, record) VALUES (?, ?) "
-            "ON CONFLICT(submission_id) DO NOTHING", (submission_id, _encode(record))
+            "INSERT INTO automation_homework (submission_id, student_id, record) VALUES (?, ?, ?) "
+            "ON CONFLICT(submission_id) DO NOTHING", (submission_id, record["student_id"], _encode(record))
         ).rowcount == 1
         stored = db.execute(
             "SELECT record FROM automation_homework WHERE submission_id = ?", (submission_id,)

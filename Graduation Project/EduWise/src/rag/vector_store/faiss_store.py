@@ -13,8 +13,8 @@ from pathlib import Path
 import faiss
 import numpy as np
 
-from rag.vector_store.base import BaseVectorStore
-from config.settings import settings
+from src.rag.vector_store.base import BaseVectorStore
+from src.config.settings import settings
 
 
 class FaissVectorStore(BaseVectorStore):
@@ -94,10 +94,10 @@ class FaissVectorStore(BaseVectorStore):
 
         return results
 
-    def save(self, name: str = "faiss_index") -> None:
+    def save(self, name: str = "faiss_index", index_dir: Path | None = None) -> None:
         """Save the FAISS index and associated text chunks."""
 
-        index_dir = settings.vector_indexes_dir
+        index_dir = index_dir or settings.vector_indexes_dir
         index_dir.mkdir(parents=True, exist_ok=True)
 
         index_path = index_dir / f"{name}.faiss"
@@ -106,9 +106,12 @@ class FaissVectorStore(BaseVectorStore):
         if self._index.ntotal != len(self._texts):
             raise ValueError("FAISS index and text data are inconsistent.")
 
-        faiss.write_index(self._index, str(index_path))
-
-        texts_path.write_text(
+        # Write to temporary names first so a crash never leaves a half-written
+        # index that a later run would load as a cache hit.
+        tmp_index = index_dir / f"{name}.faiss.tmp"
+        tmp_texts = index_dir / f"{name}.json.tmp"
+        faiss.write_index(self._index, str(tmp_index))
+        tmp_texts.write_text(
             json.dumps(
                 self._texts,
                 ensure_ascii=False,
@@ -116,12 +119,14 @@ class FaissVectorStore(BaseVectorStore):
             ),
             encoding="utf-8",
         )
+        tmp_texts.replace(texts_path)
+        tmp_index.replace(index_path)
 
     @classmethod
-    def load(cls, name: str = "faiss_index") -> "FaissVectorStore":
+    def load(cls, name: str = "faiss_index", index_dir: Path | None = None) -> "FaissVectorStore":
         """Load a previously saved FAISS index and its text chunks."""
 
-        index_dir = settings.vector_indexes_dir
+        index_dir = index_dir or settings.vector_indexes_dir
 
         index_path = index_dir / f"{name}.faiss"
         texts_path = index_dir / f"{name}.json"

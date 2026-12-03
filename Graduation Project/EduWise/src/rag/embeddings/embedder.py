@@ -1,12 +1,20 @@
 # Generate text embeddings
 
-
+import logging
+import time
 
 import numpy as np
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
-from config.settings import settings
+from src.config.settings import settings
+
+logger = logging.getLogger(__name__)
+
+# The Gemini embed API accepts up to 100 texts per request. Sending them in
+# batches keeps a long PDF from turning into hundreds of sequential calls.
+BATCH_SIZE = 100
+MAX_RETRIES = 4
 
 
 class TextEmbedder:
@@ -18,6 +26,31 @@ class TextEmbedder:
         self.client = genai.Client(
             api_key=settings.gemini_api_key
         )
+
+    def _embed_batch(self, texts: list[str], task_type: str) -> list[list[float]]:
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = self.client.models.embed_content(
+                    model=self.model_name,
+                    contents=texts,
+                    config=types.EmbedContentConfig(
+                        task_type=task_type,
+                        output_dimensionality=self.embedding_dimension,
+                    ),
+                )
+                vectors = [embedding.values for embedding in response.embeddings]
+                if len(vectors) != len(texts):
+                    raise ValueError("Embedding count does not match the input batch.")
+                return vectors
+            except errors.APIError as error:
+                # Retry only rate limits and transient server errors.
+                retryable = error.code == 429 or (error.code or 0) >= 500
+                if not retryable or attempt == MAX_RETRIES:
+                    raise
+                delay = 2 ** attempt * 2
+                logger.warning("Embedding request failed with %s; retrying in %ss.", error.code, delay)
+                time.sleep(delay)
+        raise RuntimeError("unreachable")
 
     def encode(
         self,
@@ -31,18 +64,11 @@ class TextEmbedder:
                 dtype=np.float32,
             )
 
-        all_vectors = []
+        all_vectors: list[list[float]] = []
 
-        for text in texts:
-            response = self.client.models.embed_content(
-                model=self.model_name,
-                contents=text,
-                config=types.EmbedContentConfig(
-                    task_type=task_type,
-                    output_dimensionality=self.embedding_dimension,
-                ),
+        for start in range(0, len(texts), BATCH_SIZE):
+            all_vectors.extend(
+                self._embed_batch(texts[start:start + BATCH_SIZE], task_type)
             )
-
-            all_vectors.append(response.embeddings[0].values)
 
         return np.asarray(all_vectors, dtype=np.float32)

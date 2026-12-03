@@ -1,5 +1,5 @@
 {
-  "model_version": "dropout-risk-v1-a6585ea79eb8",
+  "model_version": "dropout-risk-v1-0205f8621497",
   "classifier": "LogisticRegression",
   "provenance": "Synthetic dropout label simulated from a noisy latent risk score; not real attrition data.",
   "test_count": 600,
@@ -125,7 +125,7 @@
     "train_sha256": "0f14fb05dc3baa110754e0d7ba3a1ffa35232531d2877828c46a99b0cf99a007"
   },
   "versions": {
-    "python": "3.14",
+    "python": "3.13",
     "numpy": "2.5.5",
     "pandas": "3.1.1",
     "scikit-learn": "1.9.1",

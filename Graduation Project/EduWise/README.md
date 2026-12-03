@@ -203,6 +203,10 @@ The main goal is to reduce teachers' administrative workload, organize education
 
 ## Academic risk and parent alerts
 
+The authenticated [EduFlow website](frontend/README.md) integrates PDF exam generation, attendance-based risk evaluation and What-If simulation, and Telegram alerts and homework. The website server proxies the Python API and holds the service tokens. The [feature routes](frontend/server/routes/README.md) document the website endpoints.
+
+The separately deployable [FastAPI/MySQL core backend](backend/CONTRACT.md) has its own account and data model. The existing website continues to use the JSON workspace while the team reviews the MySQL adapter contract.
+
 Run these commands from `Graduation Project/EduWise` using Python 3.13. The supplied CSVs, model, and report are ready to use. To reproduce them on Windows:
 
 ```powershell

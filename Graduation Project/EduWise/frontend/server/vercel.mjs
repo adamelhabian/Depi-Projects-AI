@@ -1,11 +1,14 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { waitUntil } from '@vercel/functions';
 import { BlobPreconditionFailedError, del, get, head, put } from '@vercel/blob';
 import { DomainError, validateWorkspace } from '../src/domain/workspace.js';
 import { createHandler } from './http.mjs';
 import { applyWorkspaceCommand, freshWorkspace, workspaceResponse, workspaceUser } from './workspace.mjs';
 
 const production = process.env.VERCEL_ENV !== 'preview';
-const prefix = production ? 'production' : 'preview';
+const namespace = process.env.EDUFLOW_PREVIEW_NAMESPACE;
+const isolated = !production && /^[a-z0-9-]{1,48}$/.test(namespace ?? '') && process.env.EDUFLOW_PREVIEW_AUTH;
+const prefix = production ? 'production' : isolated ? `preview/${namespace}` : 'preview';
 const workspacePath = `${prefix}/workspace.json`;
 const initialUsers = freshWorkspace();
 const privateAccess = { access: 'private' };
@@ -87,14 +90,14 @@ function blobSessions(secret) {
 let handler;
 export default function vercelHandler(request, response) {
   if (!handler) {
-    const config = process.env.EDUFLOW_AUTH;
+    const config = isolated || process.env.EDUFLOW_AUTH;
     if (!config || !(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN)) {
       response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ error: { code: 'API_UNAVAILABLE' } }));
       return;
     }
     const { accounts, sessionSecret } = JSON.parse(config);
-    handler = createHandler({ workspace, accounts, sessions: blobSessions(sessionSecret), secure: true });
+    handler = createHandler({ workspace, accounts, sessions: blobSessions(sessionSecret), secure: true, defer: waitUntil });
   }
   return handler(request, response);
 }
