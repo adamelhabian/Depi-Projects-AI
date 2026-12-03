@@ -92,8 +92,8 @@ function LiveInsights({ student, summary }) {
             <p style={{ ...muted, fontSize: '0.78rem' }}>{t('Threshold', 'حد القرار')} <bdi dir="ltr">{percent(dropout.threshold)}%</bdi></p>
           </div>
           {(dropout.riskFactors.length > 0 || dropout.protectiveFactors.length > 0) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '0.6rem' }}>
-            {dropout.riskFactors.map(f => <span key={f.feature} style={chip('rgba(239, 68, 68, 0.08)', '#dc2626', 'rgba(239, 68, 68, 0.2)')}><TrendingUp size={14} /><strong><bdi dir="ltr">{signed(f.impact)}</bdi></strong> {f.label[side]}</span>)}
-            {dropout.protectiveFactors.map(f => <span key={f.feature} style={chip('rgba(16, 185, 129, 0.08)', '#059669', 'rgba(16, 185, 129, 0.2)')}><TrendingDown size={14} /><strong><bdi dir="ltr">{signed(f.impact)}</bdi></strong> {f.label[side]}</span>)}
+            {dropout.riskFactors.map(f => <span key={f.feature} style={chip('rgba(239, 68, 68, 0.08)', '#dc2626', 'rgba(239, 68, 68, 0.2)')}><TrendingUp size={14} /><strong style={{ whiteSpace: 'nowrap' }}><bdi dir="ltr">{signed(f.impact)}</bdi></strong> {f.label[side]}</span>)}
+            {dropout.protectiveFactors.map(f => <span key={f.feature} style={chip('rgba(16, 185, 129, 0.08)', '#059669', 'rgba(16, 185, 129, 0.2)')}><TrendingDown size={14} /><strong style={{ whiteSpace: 'nowrap' }}><bdi dir="ltr">{signed(f.impact)}</bdi></strong> {f.label[side]}</span>)}
           </div>}
           <p style={{ margin: '0.75rem 0 0', fontSize: '0.875rem' }}>{dropout.action[side]}</p>
         </>}
