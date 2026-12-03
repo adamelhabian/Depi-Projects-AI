@@ -9,6 +9,7 @@ import { StudentForm } from '../../features/Operations';
 import { Heading, Status, Table } from '../ui/FeatureUi';
 import { Button, Modal } from '../ui/Base';
 import { AcademicRiskCard } from './AcademicRiskCard';
+import { StudentInsightsCard } from './StudentInsightsCard';
 
 const PAGE_SIZE = 10;
 const reviewLabels = {
@@ -95,6 +96,7 @@ export function StudentProfile({ student }) {
     <section className="panel feature-card"><Status value={student.status}/><dl className="profile-facts">{[[t('Phone','التليفون'),student.phone],[t('Guardian','ولي الأمر'),student.guardianName],[t('Guardian phone','تليفون ولي الأمر'),student.guardianPhone],[t('Grade','الصف'),displayGrade]].map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value || t('Not provided','غير مضاف')}</bdi></dd></div>)}</dl><p className="profile-notes">{student.notes || t('No notes saved.','لا توجد ملاحظات محفوظة.')}</p></section>
     <div className="stats-grid"><section className="stat-card"><span>{t('Attendance','الحضور')}</span><strong className="stat-value">{summary.rate === null ? '—' : `${summary.rate}%`}</strong><p>{summary.present} / {summary.denominator} · {t('Excused excluded','باستثناء بعذر')}</p></section><section className="stat-card"><span>{t('Absence','الغياب')}</span><strong className="stat-value">{summary.absent}</strong><p>{t('Saved records only','السجلات المحفوظة فقط')}</p></section>{can('payments') && <a className="stat-card metric-link" href={`#payments?studentId=${student.id}`}><span>{t('Outstanding','المتبقي')}</span><strong className="stat-value">{money(outstanding(data,student.id))}</strong><p>{t('Open financial records','فتح السجلات المالية')} <ArrowUpRight size={13} className="directional" style={{ display: 'inline', verticalAlign: 'middle', marginInlineStart: '4px' }} /></p></a>}</div>
     <AcademicRiskCard student={student} summary={summary} />
+    <StudentInsightsCard student={student} summary={summary} />
     <section className="panel feature-card"><h2>{t('Enrollments','الاشتراكات')}</h2>{enrollments.length ? enrollments.map(e=><a className="session-link" key={e.id} href={`#students?groupId=${e.groupId}&status=all`}>{pick(data.groups.find(g=>g.id===e.groupId)?.name)} · {date(e.startDate)} — {e.endDate ? date(e.endDate) : t('Open-ended','مفتوح')}</a>) : <p>{t('No enrollments','لا توجد اشتراكات')}</p>}</section>
 
     <section className="panel ledger-panel"><h2>{t('Attendance history','سجل الحضور')}</h2><Table caption={t('Student sessions','حصص الطالب')} headers={[t('Session','الحصة'),t('Date','التاريخ'),t('Status','الحالة')]}>{sessions.map(s=><tr key={s.id}><td><a className="text-link" href={`#attendance?sessionId=${s.id}`}>{pick(s.title)}</a></td><td>{date(s.date)} · {s.startTime}</td><td><Status value={records.find(a=>a.sessionId===s.id)?.status || 'unrecorded'}/></td></tr>)}</Table></section>

@@ -12,6 +12,14 @@ export const riskApi = {
   simulateRisk: (studentId, improvements, { signal, actorId } = {}) => request({
     method: 'post', url: '/risk/simulate', signal, headers: accountHeader(actorId), data: { studentId, improvements },
   }).then(result => result.simulation),
+  /** @returns {Promise<object>} The `dropout` documented in server/routes/risk.mjs. */
+  predictDropout: (studentId, { signal, actorId } = {}) => request({
+    method: 'post', url: '/risk/dropout', signal, headers: accountHeader(actorId), data: { studentId },
+  }).then(result => result.dropout),
+  /** @returns {Promise<object>} The `segment` documented in server/routes/risk.mjs. */
+  studentSegment: (studentId, { signal, actorId } = {}) => request({
+    method: 'post', url: '/risk/segment', signal, headers: accountHeader(actorId), data: { studentId },
+  }).then(result => result.segment),
 };
 
 // The latest evaluation per account and student in this tab, so the student list
