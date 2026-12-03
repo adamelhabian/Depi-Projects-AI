@@ -32,9 +32,9 @@ export function workspaceResponse(state, user) {
   return { data, questionBankCount: can(user.role, 'studio') ? examBank.length : 0, notice: null, readOnly: false };
 }
 
-export function applyWorkspaceCommand(state, user, command, input, { idempotencyKey, expectedRevision }) {
+export function applyWorkspaceCommand(state, user, command, input, { idempotencyKey, expectedRevision, serverOnly = false }) {
   return commitWorkspaceCommand(state, command, input, {
-    actorId: user.id, role: user.role, idempotencyKey, expectedRevision,
+    actorId: user.id, role: user.role, idempotencyKey, expectedRevision, serverOnly,
     now, uuid: randomUUID, contentOperation: applyContent,
   });
 }

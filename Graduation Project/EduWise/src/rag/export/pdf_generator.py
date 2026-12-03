@@ -9,7 +9,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
-from rag.generation.prompt import DEFAULT_MARKS_PER_TYPE
+from src.rag.generation.prompt import DEFAULT_MARKS_PER_TYPE
 
 
 def format_exam_paper(

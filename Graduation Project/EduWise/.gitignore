@@ -26,3 +26,8 @@ venv/
 /var/
 .pytest_cache/
 .pytest_temp/
+
+# Generated RAG indexes, exams and uploads
+storage/**
+!storage/**/
+!storage/**/.gitkeep
