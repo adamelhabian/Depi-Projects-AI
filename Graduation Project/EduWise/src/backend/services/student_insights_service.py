@@ -39,7 +39,7 @@ SEGMENTATION_EVIDENCE = (*BASE_NUMERIC, *OPTIONAL_NUMERIC)
 
 TOP_FACTORS = 3
 MIN_IMPACT = 0.02
-DROPOUT_WATCH_FROM = 0.25  # moderate band starts here; high starts at the trained threshold
+DROPOUT_WATCH_FROM = 0.15  # display band, not trained: moderate from here, high from the trained threshold
 
 LABELS = {
     "attendance_rate": ("Attendance rate", "نسبة الحضور"),
@@ -59,7 +59,11 @@ LABELS = {
     "academic_mean": ("Academic average", "المتوسط الأكاديمي"),
     "absence_ratio": ("Absence ratio", "نسبة الغياب"),
     "quiz_trend": ("Quiz trend", "اتجاه درجات الكويزات"),
+    "attendance": ("Attendance & absences", "الحضور والغياب"),
 }
+# Attendance rate, missed sessions and the ratios built from them measure one thing, so a linear
+# model splits their weight with opposite signs. They are reported as one combined factor.
+ATTENDANCE_FAMILY = ("attendance_rate", "missed_sessions_count", "absence_ratio")
 # An engineered input counts as recorded when any measurement it is built from was recorded.
 DROPOUT_SOURCES = {
     "engagement_index": RATES,
@@ -153,6 +157,12 @@ def predict_dropout(features: dict) -> dict:
     if sum(key in used for key in QUIZZES) >= 2:
         observed.add("quiz_trend")
     contributions = dropout_contributions(model, frame)
+    family = set(ATTENDANCE_FAMILY)
+    if features.get("homework_completion_rate") is None:
+        family.add("engagement_index")  # without homework it is built from attendance alone
+    if observed & family:
+        contributions["attendance"] = sum(contributions.pop(key, 0.0) for key in family if key in observed)
+        observed = (observed - family) | {"attendance"}
     ranked = sorted(
         ((key, value) for key, value in contributions.items()
          if key in observed and key in LABELS and abs(value) >= MIN_IMPACT),
@@ -176,19 +186,40 @@ def predict_dropout(features: dict) -> dict:
     }
 
 
+def nearest_on_recorded(model: StudentSegmentationModel, frame: pd.DataFrame, recorded: set[str]) -> int:
+    """Nearest trained centre, measured only on the scaled columns of recorded measurements.
+
+    The k-means fit includes missing-value indicators, so a student with most measurements
+    unrecorded falls into the small cluster of incomplete records whatever the recorded values
+    are. Comparing only what was recorded keeps the trained centres and lets those values decide.
+    """
+    preprocess, kmeans = model.pipeline.named_steps["preprocess"], model.pipeline.named_steps["cluster"]
+    names = [name.split("__", 1)[-1] for name in preprocess.named_steps["columns"].get_feature_names_out()]
+    keep = [i for i, name in enumerate(names) if name in recorded]
+    point = np.asarray(preprocess.transform(frame))[0, keep]
+    distances = ((kmeans.cluster_centers_[:, keep] - point) ** 2).sum(axis=1)
+    return int(np.argmin(distances))
+
+
 def predict_segment(features: dict) -> dict:
     model = segmentation_model()
     numeric = tuple(column for column in model.features if column != "group_id")
     frame = _numeric_frame(features, numeric)
     frame.insert(0, "group_id", features["group_id"])
     frame = frame.loc[:, list(model.features)]
-    segment = int(model.predict(frame)[0])
-    entry = segment_catalog()[segment]
     used = {key: features[key] for key in SEGMENTATION_EVIDENCE if features.get(key) is not None}
+    complete = all(key in used for key in BASE_NUMERIC)
+    if complete:
+        segment = int(model.predict(frame)[0])
+    else:
+        recorded = set(used) | ({"absence_ratio"} if "missed_sessions_count" in used else set())
+        segment = nearest_on_recorded(model, frame, recorded)
+    entry = segment_catalog()[segment]
     return {
         "student_id": features["student_id"],
         "model_version": model.model_version,
         "segment": segment,
+        "matched_on": "all measurements" if complete else "recorded measurements only",
         **entry,
         "inputs": {"used": used, "not_recorded": [key for key in SEGMENTATION_EVIDENCE if key not in used]},
     }

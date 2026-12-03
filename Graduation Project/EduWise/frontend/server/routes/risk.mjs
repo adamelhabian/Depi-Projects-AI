@@ -32,7 +32,7 @@ const actions = new Map([
 ]);
 // The insights routes live beside the risk routes and use the same token.
 const UPSTREAM = { evaluate: '/api/v1/risk/evaluate', simulate: '/api/v1/risk/simulate', dropout: '/api/v1/insights/dropout', segment: '/api/v1/insights/segment' };
-const DROPOUT_FACTORS = new Set([...FACTORS, 'fee_delayed_days', 'enrollment_months', 'days_since_last_login',
+const DROPOUT_FACTORS = new Set([...FACTORS, 'attendance', 'fee_delayed_days', 'enrollment_months', 'days_since_last_login',
   'support_tickets_count', 'engagement_index', 'academic_mean', 'absence_ratio']);
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
