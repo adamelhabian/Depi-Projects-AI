@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, ShieldAlert, TrendingDown, TrendingUp, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, HelpCircle, Loader2, RefreshCw, ShieldAlert, TrendingDown, TrendingUp, Users } from 'lucide-react';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 import { Button } from '../ui/Base';
 
@@ -13,6 +13,7 @@ export function StudentInsightsCard({ student, summary }) {
 }
 
 const LEVELS = {
+  insufficient: { color: 'var(--text-muted, #64748b)', ink: '#475569', soft: 'rgba(100, 116, 139, 0.12)', Icon: HelpCircle },
   low: { color: 'var(--status-success, #10b981)', ink: '#047857', soft: 'rgba(16, 185, 129, 0.12)', Icon: CheckCircle2 },
   moderate: { color: 'var(--status-warning, #f59e0b)', ink: '#b45309', soft: 'rgba(245, 158, 11, 0.14)', Icon: AlertTriangle },
   high: { color: 'var(--status-danger, #ef4444)', ink: '#b91c1c', soft: 'rgba(239, 68, 68, 0.12)', Icon: ShieldAlert },
@@ -64,6 +65,7 @@ function LiveInsights({ student, summary }) {
   const side = lang === 'ar' ? 'ar' : 'en';
   const dropout = dropoutState.result, segment = segmentState.result;
   const level = LEVELS[dropout?.level] ?? LEVELS.moderate;
+  const estimated = dropout?.level !== 'insufficient'; // attendance alone gives no reliable percentage
   const tone = SEGMENT_TONES[segment?.label.en] ?? SEGMENT_TONES['Steady middle'];
   const signed = value => `${value > 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`;
 
@@ -82,15 +84,15 @@ function LiveInsights({ student, summary }) {
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 12px', borderRadius: '9999px', fontSize: '0.85rem', fontWeight: 600, backgroundColor: level.soft, color: level.ink }}>
               <level.Icon size={15} />{dropout.category[side]}
             </span>
-            <strong style={{ fontSize: '1.4rem' }}><bdi dir="ltr">{percent(dropout.probability)}%</bdi></strong>
+            {estimated && <strong style={{ fontSize: '1.4rem' }}><bdi dir="ltr">{percent(dropout.probability)}%</bdi></strong>}
           </div>
-          <div style={{ marginTop: '0.6rem' }}>
+          {estimated && <div style={{ marginTop: '0.6rem' }}>
             <div style={{ position: 'relative', height: '8px', borderRadius: '9999px', background: 'var(--surface-muted, #e2e8f0)', direction: 'ltr' }}>
               <div style={{ width: `${percent(dropout.probability)}%`, height: '100%', borderRadius: '9999px', background: level.color }} />
               <div title={t('Decision threshold', 'حد القرار')} style={{ position: 'absolute', top: '-3px', left: `${percent(dropout.threshold)}%`, width: '2px', height: '14px', background: 'var(--text-primary, #0f172a)' }} />
             </div>
             <p style={{ ...muted, fontSize: '0.78rem' }}>{t('Threshold', 'حد القرار')} <bdi dir="ltr">{percent(dropout.threshold)}%</bdi></p>
-          </div>
+          </div>}
           {(dropout.riskFactors.length > 0 || dropout.protectiveFactors.length > 0) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '0.6rem' }}>
             {dropout.riskFactors.map(f => <span key={f.feature} style={chip('rgba(239, 68, 68, 0.08)', '#dc2626', 'rgba(239, 68, 68, 0.2)')}><TrendingUp size={14} /><strong style={{ whiteSpace: 'nowrap' }}><bdi dir="ltr">{signed(f.impact)}</bdi></strong> {f.label[side]}</span>)}
             {dropout.protectiveFactors.map(f => <span key={f.feature} style={chip('rgba(16, 185, 129, 0.08)', '#059669', 'rgba(16, 185, 129, 0.2)')}><TrendingDown size={14} /><strong style={{ whiteSpace: 'nowrap' }}><bdi dir="ltr">{signed(f.impact)}</bdi></strong> {f.label[side]}</span>)}
