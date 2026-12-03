@@ -9,7 +9,7 @@ How a backend (for example the FastAPI core under `backend/`) calls the EduWise 
 
 | Token | Used by | Routes |
 |---|---|---|
-| `EDUWISE_RISK_TOKEN` | Backend | `/api/v1/risk/*` |
+| `EDUWISE_RISK_TOKEN` | Backend | `/api/v1/risk/*`, `/api/v1/insights/*` |
 | `EDUWISE_AUTOMATION_OPERATOR_TOKEN` | Backend | Alert trigger, alert status, alert retry, homework reads |
 | `EDUWISE_AUTOMATION_CALLBACK_TOKEN` | n8n only | `/alerts/claim`, `/alerts/audit-callback`, `/homework/*` writes |
 
@@ -47,6 +47,8 @@ Risk routes accept these measurements. Send only what is recorded. At least one 
 | `missed_sessions_count` | Integer, 0 to 8 |
 
 Unknown fields are rejected with 422 so a misspelled measurement is never silently dropped.
+
+These fields are shared by the risk and insights routes. The dropout route accepts a few more fields; its section lists them.
 
 ## Risk model (`EDUWISE_RISK_TOKEN`)
 
@@ -94,6 +96,60 @@ Response: `baseline` and `simulated` (each `risk_probability`, `is_at_risk`, `ri
 ### Errors
 
 422 with `detail.code`: `INVALID_REQUEST`, `INVALID_STUDENT_DATA`, `INSUFFICIENT_DATA`, `INVALID_IMPROVEMENTS`. 503 `MODEL_UNAVAILABLE`. 401 for a missing or wrong token.
+
+## Dropout risk and learner profile (`EDUWISE_RISK_TOKEN`)
+
+Maya's two trained models, served beside the risk routes with the same token and the same 422/503 error bodies. The backend does not load the model files itself.
+
+### `POST /api/v1/insights/dropout`
+
+Logistic regression; the trained decision threshold is about 0.50. Body: the measurements above, plus these optional fields when the backend records them:
+
+| Field | Range |
+|---|---|
+| `fee_delayed_days`, `days_since_last_login` | Integer, 0 to 3650 |
+| `enrollment_months` | Integer, 0 to 120 |
+| `support_tickets_count` | Integer, 0 to 100 |
+
+`group_id` is optional here. Response (shortened):
+
+```json
+{
+  "student_id": "EF-1001",
+  "model_version": "dropout-risk-v1-...",
+  "dropout_probability": 0.0456,
+  "dropout_threshold": 0.4971,
+  "likely_to_drop_out": false,
+  "dropout_level": "low",
+  "dropout_category": { "en": "Low dropout risk", "ar": "خطر انسحاب منخفض" },
+  "top_risk_factors": [ { "feature": "attendance", "label": { "en": "Attendance & absences", "ar": "الحضور والغياب" }, "impact": 0.91 } ],
+  "top_protective_factors": [],
+  "recommended_action": { "en": "...", "ar": "..." },
+  "inputs": { "used": { }, "not_recorded": [ ] }
+}
+```
+
+`dropout_level` is `low`, `moderate` (from 0.15) or `high` (at or above the threshold). Attendance rate, missed sessions and the ratios built from them are reported as one `attendance` factor.
+
+### `POST /api/v1/insights/segment`
+
+K-means with three learner profiles. Body: the measurements above, with `group_id` required, plus optional `fee_delayed_days`. Response:
+
+```json
+{
+  "student_id": "EF-1001",
+  "model_version": "student-segmentation-v1",
+  "segment": 2,
+  "matched_on": "recorded measurements only",
+  "label": { "en": "Needs support", "ar": "يحتاجون دعماً" },
+  "description": { "en": "...", "ar": "..." },
+  "share": 0.4123,
+  "profile": { "attendance_rate": 0.64, "average_quiz_score": 54.17 },
+  "inputs": { "used": { }, "not_recorded": [ ] }
+}
+```
+
+Labels are `Engaged achievers`, `Steady middle` and `Needs support`. When every base measurement is recorded the full model decides (`matched_on: "all measurements"`). Otherwise the student is matched to the nearest trained profile on what was recorded.
 
 ## Guardian alerts (`EDUWISE_AUTOMATION_OPERATOR_TOKEN`)
 

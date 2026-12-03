@@ -205,7 +205,7 @@ test('through the server, upstream failures become BFF codes and the token stays
   const cases = [
     [json(422, { detail: { code: 'INSUFFICIENT_DATA', message: 'm' } }), 422, 'INSUFFICIENT_DATA'],
     [json(503, { detail: { code: 'MODEL_UNAVAILABLE', message: 'm' } }), 503, 'AI_UNAVAILABLE'],
-    [json(401, { detail: 'Invalid automation credentials' }), 503, 'AI_NOT_CONFIGURED'],
+    [json(401, { detail: 'Invalid API credentials' }), 503, 'AI_NOT_CONFIGURED'],
     [json(404, { detail: 'Not Found' }), 503, 'AI_UNAVAILABLE'],
     [json(200, { risk_probability: 'high' }), 503, 'AI_UNAVAILABLE'],
     [() => { throw new TypeError('fetch failed'); }, 503, 'AI_UNAVAILABLE'],

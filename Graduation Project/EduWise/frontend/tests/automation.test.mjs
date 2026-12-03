@@ -315,7 +315,7 @@ test('upstream failures become BFF error codes without leaking bodies', async ()
   const cases = [
     [409, { detail: 'Idempotency key is already bound to another risk evaluation' }, 'CONFLICT'],
     [422, { detail: [{ loc: ['body'], type: 'missing' }] }, 'VALIDATION'],
-    [401, { detail: 'Invalid automation credentials' }, 'AI_NOT_CONFIGURED'],
+    [401, { detail: 'Invalid API credentials' }, 'AI_NOT_CONFIGURED'],
     [503, { detail: 'Automation roster or rubrics are unavailable' }, 'AI_UNAVAILABLE'],
     [500, { detail: 'Traceback /srv/secret.py' }, 'AI_UNAVAILABLE'],
   ];
