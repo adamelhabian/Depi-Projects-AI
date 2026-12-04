@@ -1,0 +1,176 @@
+{
+  "model_version": "revenue-forecast-v1-7999ca5c409f",
+  "regressor": "Ridge",
+  "provenance": "Synthetic monthly revenue series; not real NovaMind financial data.",
+  "holdout_months": 6,
+  "holdout_start": "2026-06",
+  "holdout_end": "2026-11",
+  "model": {
+    "mae_egp": 108388.91238452557,
+    "rmse_egp": 139748.8147405099,
+    "mape_pct": 3.5826582544630616,
+    "smape_pct": 3.5441375760983864,
+    "bias_pct": 1.4971077790163003
+  },
+  "baselines": {
+    "seasonal_naive": {
+      "mae_egp": 605112.0016666667,
+      "rmse_egp": 620828.5971327308,
+      "mape_pct": 19.55706593221296,
+      "smape_pct": 21.712545696758525,
+      "bias_pct": -19.55706593221296
+    },
+    "seasonal_naive_growth": {
+      "mae_egp": 102756.05628301746,
+      "rmse_egp": 113959.24392630841,
+      "mape_pct": 3.4033134015111313,
+      "smape_pct": 3.3476693732236877,
+      "bias_pct": 2.4248839910052404
+    }
+  },
+  "best_baseline": "seasonal_naive_growth",
+  "beats_best_baseline": false,
+  "interval_80_coverage": 1.0,
+  "per_month": [
+    {
+      "month": "2026-06",
+      "actual_egp": 2871817.7,
+      "predicted_revenue_egp": 2888266.088885771,
+      "lower_egp": 2730003.0906638494,
+      "upper_egp": 3055703.8666864587,
+      "abs_pct_error": 0.572751845835163
+    },
+    {
+      "month": "2026-07",
+      "actual_egp": 2720024.37,
+      "predicted_revenue_egp": 2800998.5896834913,
+      "lower_egp": 2586433.6328446474,
+      "upper_egp": 3033363.392657425,
+      "abs_pct_error": 2.9769666984083365
+    },
+    {
+      "month": "2026-08",
+      "actual_egp": 2607009.02,
+      "predicted_revenue_egp": 2829588.317573832,
+      "lower_egp": 2566450.7464917847,
+      "upper_egp": 3119705.3198448895,
+      "abs_pct_error": 8.537726408550434
+    },
+    {
+      "month": "2026-09",
+      "actual_egp": 3140968.16,
+      "predicted_revenue_egp": 3227655.90512601,
+      "lower_egp": 2883627.138302655,
+      "upper_egp": 3612728.741354144,
+      "abs_pct_error": 2.759905249278615
+    },
+    {
+      "month": "2026-10",
+      "actual_egp": 3683773.91,
+      "predicted_revenue_egp": 3453293.017116834,
+      "lower_egp": 3044442.408691612,
+      "upper_egp": 3917049.8440116355,
+      "abs_pct_error": 6.256651426340283
+    },
+    {
+      "month": "2026-11",
+      "actual_egp": 3358336.71,
+      "predicted_revenue_egp": 3371499.6401548833,
+      "lower_egp": 2936798.519484836,
+      "upper_egp": 3870544.6588002476,
+      "abs_pct_error": 0.3919478983655365
+    }
+  ],
+  "selection": {
+    "winner": {
+      "regressor": "Ridge",
+      "parameters": {
+        "alpha": 1.0
+      },
+      "target": "log(revenue_egp)",
+      "forecasting": "recursive, one month ahead",
+      "validation": {
+        "mape_pct": 6.014993051716584,
+        "mae_egp": 166021.49934093084,
+        "mape_per_window": [
+          5.5386,
+          8.0788,
+          4.4276
+        ],
+        "step_log_std": 0.04397129488106058
+      }
+    },
+    "candidates": {
+      "ridge_alpha_0.1": {
+        "mape_pct": 6.199626411140303,
+        "mae_egp": 170370.3032411348,
+        "mape_per_window": [
+          4.114,
+          12.7021,
+          1.7828
+        ],
+        "step_log_std": 0.05087355428810144
+      },
+      "ridge_alpha_1.0": {
+        "mape_pct": 6.014993051716584,
+        "mae_egp": 166021.49934093084,
+        "mape_per_window": [
+          5.5386,
+          8.0788,
+          4.4276
+        ],
+        "step_log_std": 0.04397129488106058
+      },
+      "ridge_alpha_10.0": {
+        "mape_pct": 10.241608083618955,
+        "mae_egp": 285468.23980544956,
+        "mape_per_window": [
+          8.0052,
+          13.3154,
+          9.4042
+        ],
+        "step_log_std": 0.06853403496889739
+      },
+      "seasonal_naive": {
+        "mape_pct": 23.17491063455398,
+        "mae_egp": 626120.1961111111,
+        "mape_per_window": [
+          24.702,
+          22.9989,
+          21.8238
+        ],
+        "step_log_std": 0.17598266800336027
+      },
+      "seasonal_naive_growth": {
+        "mape_pct": 3.117425228296151,
+        "mae_egp": 86140.44850249568,
+        "mape_per_window": [
+          2.1565,
+          3.7076,
+          3.4882
+        ],
+        "step_log_std": 0.022310258538269463
+      }
+    },
+    "best_baseline": "seasonal_naive_growth",
+    "beats_best_baseline_in_validation": false,
+    "origins": [
+      18,
+      21,
+      24
+    ],
+    "cv_horizon": 6,
+    "seed": 42,
+    "train_sha256": "a6cd8bb21fa19ea0bddecd5ad55aa680f70d3ef520072db36ea50967dade0522",
+    "train_months": 30
+  },
+  "versions": {
+    "python": "3.14",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.6.0",
+    "scipy": "1.18.1"
+  },
+  "test_sha256": "c6604120aada431759d708f415c3c2d399d89078cf7b1b1ced053ef44dad0cc4"
+}
