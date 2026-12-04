@@ -36,6 +36,20 @@ npm run test:exports
 
 The browser suite uses installed Microsoft Edge on Windows, otherwise Playwright Chromium. Start the dev server first. Set `DEMO_URL`, or run `npm run test:smoke -- http://127.0.0.1:4173`, to test another origin (including the production preview). Run `test:exports` after the browser suite; it inspects the downloaded Word, PowerPoint and CSV samples. Tests create isolated browser contexts; they do not erase your browser data. Screenshots, traces on failure, and export samples are written to ignored `test-results/`.
 
+## AI services in account mode
+
+Run the Python API from the EduWise project directory with `python -m uvicorn src.main:app --host 127.0.0.1 --port 8000`. Set the website server's `EDUWISE_AI_API_URL` to that origin and give the website server and Python API matching values for each feature's bearer token. Set these variables in the server environment. Vite does not need them.
+
+| Feature | Website server | Python API |
+| --- | --- | --- |
+| Materials and Studio | `EDUWISE_RAG_TOKEN`. Set `BLOB_READ_WRITE_TOKEN` for a private Vercel Blob store. Local development stores PDFs in the server data directory. | Matching `EDUWISE_RAG_TOKEN`, `GROQ_API_KEY`, and `GEMINI_API_KEY`. |
+| Academic risk | `EDUWISE_RISK_TOKEN` | Matching `EDUWISE_RISK_TOKEN` and the bundled XGBoost pipeline. |
+| Guardian alerts and Telegram homework | `EDUWISE_AUTOMATION_OPERATOR_TOKEN` | Matching operator token and the private roster and SQLite database. Live delivery also needs the n8n webhook and callback configuration. |
+
+Match each eligible workspace student's code to the automation roster's `student_id`. Keep the Python process on one worker for RAG because it tracks queued jobs in memory. On Vercel, the browser sends PDF bytes directly to private Blob storage using a short-lived upload token from the signed-in server route. The supported PDF size is 15 MiB.
+
+The [feature route contracts](server/routes/README.md) list the website endpoints. The [automation runbook](../src/ai_automation/README.md) covers the private roster, callback configuration, and delivery statuses.
+
 ## Local capabilities
 
 - The API assigns the account role and filters records accordingly. The sample workspace includes a role preview. Section links and detail filters use hash URLs.
@@ -44,11 +58,11 @@ The browser suite uses installed Microsoft Edge on Windows, otherwise Playwright
 - Integer-piastre EGP charges, discounts, partial allocated receipts, reference deduplication, reasoned refund/void adjustments and derived balances. Financial records remain available for archived students.
 - Serialized mutations, revision conflicts, idempotent retries, inline errors and preserved inputs on failure. In demo mode, Settings can deliberately fail the next save once.
 - Account mode starts with a fresh workspace and stores records server-side. Demo mode keeps its existing browser snapshots, v1 migration, recovery downloads and read-only protection for future schema versions.
-- Ready built-in physics material fixtures; 15 MB PDF extension/header validation. Uploaded entries are explicitly **metadata-only / indexing failed**, never ready. No original PDF bytes persist.
+- Signed-in users can upload PDFs and generate exams from them. The client-side demo uses built-in physics materials and retains metadata-only PDF entries.
 - Material/subject/grade/topic/difficulty/type/count exam configuration, explicit failed generation jobs, editable saved drafts and a separate teacher-review step. MCQ only in the fixed demo bank; unsupported requests are not silently truncated.
 - A/B/C reuse questions: B/C reverse their order and rotate options. Stable choice IDs preserve answer mapping. Separate student and answer-key Word/PowerPoint/print documents; student projection excludes answers and explanations. Print PDF means the browser's “Save as PDF”, not a server-generated PDF download.
 - The active AI studio exposes exam drafts and teacher review only. Worksheets, lesson plans, concept notes, essay rubrics, and slide-deck creation are excluded from the current project scope. Student marks/results named in the project README are not implemented in this local demo yet. Legacy draft types remain readable for existing snapshots.
-- Manual demo automation configuration/activation/run history/event deduplication/edit/review/approval. No scheduling or message delivery. Reports derive attendance and collection summaries from operational demo records and expose missing evidence instead of risk predictions.
+- Demo automation supports local configuration, run history, deduplication, review, and approval. In account mode, authorized staff can confirm a Telegram alert on an approved student draft and check its saved delivery status.
 - Arabic/English, localized Cairo dates/EGP, RTL, isolated mixed-direction codes/phones, keyboard-operable Base UI dialogs and confirmation dialogs, scrollable tables, reduced-motion support, formula-safe UTF-8 CSV.
 
 ## Where things live

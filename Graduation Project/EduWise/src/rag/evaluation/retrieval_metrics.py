@@ -11,8 +11,16 @@ def evaluate_retrieval_context(
     top_k: int = 5,
 ) -> dict[str, object]:
 
-    query_vec = embedder.encode([query])
+    query_vec = embedder.encode([query], task_type="RETRIEVAL_QUERY")
     semantic_hits = vector_store.search(query_vec, top_k=top_k)
+    return summarize_retrieval(query, semantic_hits)
+
+
+def summarize_retrieval(
+    query: str,
+    semantic_hits: list[tuple[str, float]],
+) -> dict[str, object]:
+    """Score hits that were already retrieved, without another embedding call."""
 
     semantic_scores = [
         round(score, 4)

@@ -19,16 +19,4 @@ env/
 
 # Testing
 .pytest_cache/
-.coverage
-htmlcov/
-
-# Logs
-*.log
-
-# Generated files
-*.pdf
-*.faiss
-
-# Python cache
-.mypy_cache/
-.ruff_cache/
+.pytest_temp/

@@ -1,6 +1,9 @@
 """Regression coverage for the FastAPI, n8n and SQLite automation contracts."""
 
 import json
+import os
+import re
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
 
@@ -33,6 +36,7 @@ def client(tmp_path, monkeypatch):
                 "materials_url": "https://materials.example.org/math.pdf",
             },
             "EG-900": {"student_name": "علي"},
+            "EG-901": {"student_name": "منى", "student_telegram_id": "333", "assignments": ["HW-01"]},
         },
         "assignments": {
             "HW-01": {
@@ -132,6 +136,30 @@ def test_transport_failure_is_sanitized_and_retryable(client):
     assert "internal address" not in response.text
     assert client.get(f"{ALERTS}/events/session-12", headers=OPERATOR).json()["status"] == "pending"
     assert trigger_alert(client)[0].json()["dispatch_result"]["status"] == "accepted"
+
+
+def test_retry_dispatch_is_scoped_and_uses_the_existing_alert(client):
+    assert trigger_alert(client)[0].status_code == 200
+    route = f"{ALERTS}/events/session-12/retry"
+    body = {"student_id": "EG-800"}
+    with patch("requests.post", return_value=webhook_response()) as dispatch:
+        assert client.post(route, json=body).status_code == 401
+        assert client.post(route, headers=WORKFLOW, json=body).status_code == 401
+        assert client.post(route, headers=OPERATOR, json={"student_id": "EG-901"}).status_code == 404
+        assert client.post(route.replace("session-12", "unknown"), headers=OPERATOR, json=body).status_code == 404
+        dispatch.assert_not_called()
+
+        assert client.post(route, headers=OPERATOR, json=body).json() == {
+            "event_id": "session-12", "status": "accepted",
+        }
+        dispatch.assert_called_once()
+        assert dispatch.call_args.kwargs["json"] == {"event_id": "session-12"}
+
+        claimed = client.post(f"{ALERTS}/claim", headers=WORKFLOW, json={"event_id": "session-12"}).json()
+        assert claimed["student_id"] == "EG-800" and "غياب 3 حصص" in claimed["message"]
+        assert client.post(route, headers=OPERATOR, json=body).json()["status"] == "sending"
+        assert client.post(f"{ALERTS}/claim", headers=WORKFLOW, json={"event_id": "session-12"}).json() == {"send": False}
+        dispatch.assert_called_once()
 
 
 def test_real_ml_inference_dispatches_with_shap(client):
@@ -283,3 +311,127 @@ def test_telegram_feedback_keeps_unicode_within_length_limit(client):
     assert len(messages) > 1
     assert all(len(message.encode("utf-16-le")) // 2 <= 3800 for message in messages)
     assert sum(message.count("🧾") for message in messages) == 1400
+
+
+def submit_homework(client, message_id, telegram_user_id="222"):
+    payload = {**grade_payload(), "telegram_user_id": telegram_user_id, "message_id": message_id}
+    response = client.post(f"{HOMEWORK}/submissions", headers=WORKFLOW, json=payload)
+    assert response.status_code == 200
+    return response.json()["data"]["record"]
+
+
+def list_homework(client, student_id, headers=OPERATOR, **params):
+    return client.get(f"{HOMEWORK}/students/{student_id}/submissions", headers=headers, params=params)
+
+
+def submission_ids(response):
+    return [item["submission_id"] for item in response.json()["items"]]
+
+
+def test_homework_listing_requires_the_operator_token(client):
+    assert list_homework(client, "EG-800", headers={}).status_code == 401
+    assert list_homework(client, "EG-800", headers=WORKFLOW).status_code == 401
+    assert list_homework(client, "EG-800").status_code == 200
+
+
+def test_homework_listing_is_empty_for_a_student_without_submissions(client):
+    submit_homework(client, 15)
+    assert list_homework(client, "EG-900").json() == {"student_id": "EG-900", "items": [], "next_before": None}
+
+
+def test_homework_listing_is_newest_first_with_grades_answers_and_feedback(client):
+    for message_id in (15, 16, 17):
+        submit_homework(client, message_id)
+    callback = {**SOURCE, "message_id": 16, "status": "telegram_accepted"}
+    assert client.post(f"{HOMEWORK}/feedback-callback", headers=WORKFLOW, json=callback).status_code == 200
+
+    response = list_homework(client, "EG-800")
+    assert submission_ids(response) == ["telegram:222:17", "telegram:222:16", "telegram:222:15"]
+    body = response.json()
+    assert (body["student_id"], body["next_before"]) == ("EG-800", None)
+    newest = body["items"][0]
+    assert (newest["score"], newest["max_score"], newest["percentage"], newest["passed"]) == (3, 5, 60, True)
+    assert (newest["status"], newest["assignment_code"], newest["student_id"]) == ("provisional", "HW-01", "EG-800")
+    assert newest["questions"][1]["student_answer"] == "إجابة مرصودة"
+    assert newest["questions"][1]["explanation_ar"] == "راجع الخطوة الأخيرة."
+    assert newest["feedback_ar"] == "راجع ترتيب الخطوات."
+    assert [item["feedback_status"] for item in body["items"]] == ["pending", "telegram_accepted", "pending"]
+    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", item["created_at"]) for item in body["items"])
+    assert body["items"][0]["seq"] > body["items"][1]["seq"] > body["items"][2]["seq"]
+
+
+def test_homework_listing_pages_with_a_before_cursor(client):
+    for message_id in (15, 16, 17):
+        submit_homework(client, message_id)
+    first = list_homework(client, "EG-800", limit=2)
+    assert submission_ids(first) == ["telegram:222:17", "telegram:222:16"]
+    cursor = first.json()["next_before"]
+    assert cursor == first.json()["items"][-1]["seq"]
+    second = list_homework(client, "EG-800", limit=2, before=cursor)
+    assert submission_ids(second) == ["telegram:222:15"]
+    assert second.json()["next_before"] is None
+    assert submission_ids(list_homework(client, "EG-800", limit=1, before=cursor)) == ["telegram:222:15"]
+
+    for params in ({"limit": 0}, {"limit": 51}, {"limit": "two"}, {"before": 0}, {"before": "x"}):
+        assert list_homework(client, "EG-800", **params).status_code == 422
+    assert list_homework(client, "not an id!").status_code == 422
+
+
+def test_homework_listing_never_mixes_students(client):
+    submit_homework(client, 15)
+    submit_homework(client, 15, telegram_user_id="333")
+    submit_homework(client, 16)
+    assert submission_ids(list_homework(client, "EG-800")) == ["telegram:222:16", "telegram:222:15"]
+    assert submission_ids(list_homework(client, "EG-901")) == ["telegram:333:15"]
+    assert submission_ids(list_homework(client, "EG-80")) == []
+    assert list_homework(client, "EG-901").json()["items"][0]["student_id"] == "EG-901"
+
+
+def test_homework_saved_before_the_listing_upgrade_is_backfilled(client):
+    legacy = sqlite3.connect(os.environ["EDUWISE_AUTOMATION_DB"])
+    legacy.executescript("""
+        CREATE TABLE automation_homework (
+            submission_id TEXT PRIMARY KEY,
+            record TEXT NOT NULL,
+            feedback_status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+    record = {"submission_id": "telegram:222:9", "student_id": "EG-800", "assignment_code": "HW-01",
+              "rubric_version": "v1", "status": "provisional", "score": 1.0, "max_score": 5.0}
+    legacy.execute("INSERT INTO automation_homework (submission_id, record) VALUES (?, ?)",
+                   (record["submission_id"], json.dumps(record)))
+    legacy.commit()
+    legacy.close()
+
+    assert submission_ids(list_homework(client, "EG-800")) == ["telegram:222:9"]
+    submit_homework(client, 15)
+    assert submission_ids(list_homework(client, "EG-800")) == ["telegram:222:15", "telegram:222:9"]
+    upgraded = sqlite3.connect(os.environ["EDUWISE_AUTOMATION_DB"])
+    try:
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == 1
+        indexes = [row[1] for row in upgraded.execute("PRAGMA index_list(automation_homework)")]
+        assert "automation_homework_by_student" in indexes
+    finally:
+        upgraded.close()
+
+
+def test_load_automation_config_supports_inline_json_env(monkeypatch, tmp_path):
+    from src.ai_automation.automation_config import load_automation_config
+
+    monkeypatch.setenv("EDUWISE_AUTOMATION_CONFIG", str(tmp_path / "missing.json"))
+    monkeypatch.setenv(
+        "EDUWISE_AUTOMATION_CONFIG_JSON",
+        json.dumps({
+            "students": {
+                "EF-1001": {
+                    "student_name": "Omar Ahmed",
+                    "guardian_name": "ولي الأمر",
+                    "guardian_chat_id": "884290887",
+                }
+            },
+            "assignments": {},
+        }),
+    )
+    loaded = load_automation_config()
+    assert loaded.students["EF-1001"].guardian_chat_id == "884290887"

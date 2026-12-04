@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkspace, applyOperation, minorUnits, chargeBalance, DomainError, can, validateWorkspace } from '../src/domain/workspace.js';
 import { applyContent, buildQuestions, examVariant } from '../src/domain/content.js';
+import { applyWorkspaceCommand } from '../server/workspace.mjs';
 import { createDemoService } from '../src/data/service.js';
 import { migrateLegacy, openPersistence, STORAGE_KEY } from '../src/data/persistence.js';
 import { csvCell, examExportModel } from '../src/exports.js';
@@ -11,6 +12,35 @@ const state = () => createWorkspace(now);
 const storage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), keys: () => [...m.keys()] }; };
 const throwsCode = (fn, code) => assert.throws(fn, e => e instanceof DomainError && e.code === code);
 const attendance = { studentId: 'student-1', sessionId: 'session-1', status: 'present' };
+test('alert delivery is server-only and stays bound to the approved draft after reload', () => {
+  let workspace = applyOperation(state(), 'attendance.record', { ...attendance, status: 'absent' }, ctx());
+  workspace = applyContent(workspace, 'automation.configure', { workflowId: 'absence', enabled: true }, ctx());
+  workspace = applyContent(workspace, 'automation.run', { workflowId: 'absence', sessionId: 'session-1' }, ctx());
+  const { id: draftId, studentId } = workspace.drafts[0];
+  workspace = applyContent(workspace, 'automation.review', { draftId }, ctx());
+  workspace = applyContent(workspace, 'automation.approve', { draftId }, ctx());
+  const rosterId = workspace.students.find(student => student.id === studentId).code;
+  const eventId = `alert-${draftId}`;
+  const user = { role: 'admin', id: 'user-admin' };
+  const write = (status, id = eventId, code = rosterId, serverOnly = true, key = status) => applyWorkspaceCommand(
+    workspace, user, 'automation.alert.record', { draftId, status, eventId: id, rosterId: code },
+    { expectedRevision: workspace.revision, idempotencyKey: key, serverOnly }
+  );
+
+  throwsCode(() => write('dispatching', eventId, rosterId, false), 'FORBIDDEN');
+  throwsCode(() => write('dispatching', 'different-event'), 'VALIDATION');
+  workspace = write('dispatching');
+  throwsCode(() => write('dispatching', eventId, rosterId, false), 'FORBIDDEN');
+  assert.equal(write('dispatching'), workspace);
+  throwsCode(() => write('telegram_accepted', eventId, 'EF-OTHER'), 'AUTOMATION_ROSTER_CHANGED');
+  workspace = write('accepted');
+  workspace = write('telegram_accepted');
+  assert.equal(write('pending'), workspace);
+  assert.equal(write('no_guardian_link', null), workspace);
+  assert.equal(write('delivery_unknown'), workspace);
+  const restored = validateWorkspace(JSON.parse(JSON.stringify(workspace))).drafts[0];
+  assert.deepEqual(restored.alertDelivery, { status: 'telegram_accepted', eventId, rosterId, updatedAt: restored.alertDelivery.updatedAt });
+});
 test('fresh snapshot validates and student IDs differ from display codes', () => { const s = state(); validateWorkspace(s); assert.notEqual(s.students[0].id, s.students[0].code); });
 test('money uses exact integer minor units; malformed / excessive decimals rejected', () => { assert.equal(minorUnits('0.29'), 29); assert.equal(minorUnits('900.10'), 90010); for (const v of ['1.001', '-1', 'NaN', '1e2', '']) throwsCode(() => minorUnits(v), 'MONEY'); });
 test('attendance is unique within session, but two sessions on same day work', () => { let s = applyOperation(state(), 'attendance.record', attendance, ctx()); throwsCode(() => applyOperation(s, 'attendance.record', attendance, ctx()), 'DUPLICATE_ATTENDANCE'); s = applyOperation(s, 'session.save', { groupId: 'group-1', date: s.sessions[0].date, startTime: '19:00', title: 'Second' }, ctx()); s = applyOperation(s, 'attendance.record', { ...attendance, sessionId: s.sessions.at(-1).id }, ctx()); assert.equal(s.attendance.length, 2); });

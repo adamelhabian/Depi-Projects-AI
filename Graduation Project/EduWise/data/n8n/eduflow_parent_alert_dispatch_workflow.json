@@ -1,0 +1,223 @@
+{
+  "name": "Dispatch Parent Telegram Alert",
+  "nodes": [
+    {
+      "id": "b434012b-b86f-450a-bcd2-331c8097129b",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [0, 272],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eduwise-alert-dispatch",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "6f72e4de-046e-4013-916e-9f2984a68a89",
+      "credentials": {
+        "httpHeaderAuth": { "id": "sphtSGTHoaRFxyj9", "name": "EduWise Webhook Auth" }
+      }
+    },
+    {
+      "id": "98400e84-5ca0-40ec-9b5e-f06bb79a49ca",
+      "name": "Validate Event ID",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [224, 272],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Webhook Trigger\").item.json.body?.event_id ?? \"\" }}",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "bc72074c-1385-4241-9b05-c503e72b1aea",
+      "name": "Respond Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [448, 176],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"accepted\", event_id: $(\"Webhook Trigger\").item.json.body.event_id } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "9c3addb3-56c8-48f5-83c3-3fbd7a7a2541",
+      "name": "Claim Alert Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [672, 176],
+      "parameters": {
+        "method": "POST",
+        "url": "https://eduwise-api-production.up.railway.app/api/v1/alerts/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { event_id: $(\"Webhook Trigger\").item.json.body.event_id } }}",
+        "options": { "timeout": 10000 }
+      },
+      "credentials": {
+        "httpBearerAuth": { "id": "zPnVksEoXQdfRLN0", "name": "EduWise Automation Callback" }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "9b29de0d-4dce-4413-bb01-453f22d066db",
+      "name": "Respond Invalid Input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [448, 368],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: \"validation_error\", message: \"Missing event_id\" } }}",
+        "options": { "responseCode": 400 }
+      }
+    },
+    {
+      "id": "74a0e326-fdca-4801-bfd8-e5288237e965",
+      "name": "Should Send Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [896, 96],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Claim Alert Payload\").item.json.send }}",
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "fc8c57dc-0572-445e-9110-df980e9b7105",
+      "name": "Send Parent Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1120, 96],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $(\"Claim Alert Payload\").item.json.telegram_chat_id }}",
+        "text": "={{ $(\"Claim Alert Payload\").item.json.message }}",
+        "additionalFields": { "appendAttribution": false, "disable_web_page_preview": true }
+      },
+      "credentials": {
+        "telegramApi": { "id": "J2Z5z5lY8QyDMO9p", "name": "Telegram account" }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "webhookId": "9672cd5d-f2d6-46df-a853-61bf33f54567"
+    },
+    {
+      "id": "aa25b433-44c4-43e9-98d9-fcffe721f2cb",
+      "name": "Handle Downstream Failure",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1568, 176],
+      "parameters": {}
+    },
+    {
+      "id": "1468254a-3105-47df-a2b6-943f68df1a9c",
+      "name": "Report Telegram Accepted",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1344, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://eduwise-api-production.up.railway.app/api/v1/alerts/audit-callback",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { event_id: $(\"Claim Alert Payload\").item.json.event_id, student_id: $(\"Claim Alert Payload\").item.json.student_id, status: \"telegram_accepted\", telegram_message_id: $(\"Send Parent Telegram Alert\").item.json.result.message_id } }}",
+        "options": { "timeout": 10000 }
+      },
+      "credentials": {
+        "httpBearerAuth": { "id": "zPnVksEoXQdfRLN0", "name": "EduWise Automation Callback" }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1e490794-e60e-4d26-b543-1e6cab996030",
+      "name": "Report Delivery Unknown",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1344, 192],
+      "parameters": {
+        "method": "POST",
+        "url": "https://eduwise-api-production.up.railway.app/api/v1/alerts/audit-callback",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { event_id: $(\"Claim Alert Payload\").item.json.event_id, student_id: $(\"Claim Alert Payload\").item.json.student_id, status: \"delivery_unknown\" } }}",
+        "options": { "timeout": 10000 }
+      },
+      "credentials": {
+        "httpBearerAuth": { "id": "zPnVksEoXQdfRLN0", "name": "EduWise Automation Callback" }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": { "main": [[{ "node": "Validate Event ID", "type": "main", "index": 0 }]] },
+    "Validate Event ID": {
+      "main": [
+        [{ "node": "Respond Accepted", "type": "main", "index": 0 }],
+        [{ "node": "Respond Invalid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "Respond Accepted": { "main": [[{ "node": "Claim Alert Payload", "type": "main", "index": 0 }]] },
+    "Claim Alert Payload": {
+      "main": [
+        [{ "node": "Should Send Alert", "type": "main", "index": 0 }],
+        [{ "node": "Handle Downstream Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Should Send Alert": { "main": [[{ "node": "Send Parent Telegram Alert", "type": "main", "index": 0 }]] },
+    "Send Parent Telegram Alert": {
+      "main": [
+        [{ "node": "Report Telegram Accepted", "type": "main", "index": 0 }],
+        [{ "node": "Report Delivery Unknown", "type": "main", "index": 0 }]
+      ]
+    },
+    "Report Telegram Accepted": {
+      "main": [[], [{ "node": "Handle Downstream Failure", "type": "main", "index": 0 }]]
+    },
+    "Report Delivery Unknown": {
+      "main": [[], [{ "node": "Handle Downstream Failure", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "engineType": "v1" },
+  "active": true,
+  "id": "iMeEVD8Ocaq87YKF",
+  "versionId": "37c18610-d34c-498a-a527-68ec4beda41c"
+}

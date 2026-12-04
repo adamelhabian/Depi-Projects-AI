@@ -66,6 +66,7 @@ def build_generation_prompts(
     difficulty: str,
     count: int,
     marks: int,
+    bilingual: bool = False,
 ) -> tuple[str, str]:
     if difficulty not in DIFFICULTY_INSTRUCTIONS:
         raise ValueError(f"Unsupported difficulty '{difficulty}'. Choose from {list(DIFFICULTY_INSTRUCTIONS)}")
@@ -74,6 +75,11 @@ def build_generation_prompts(
 
     difficulty_instr = DIFFICULTY_INSTRUCTIONS[difficulty]
     type_instr = QUESTION_TYPE_FORMATS[q_type].format(n=count)
+
+    if bilingual:
+        return _build_bilingual_prompts(
+            context, q_type, difficulty_instr, type_instr, count, marks
+        )
 
     options_note = (
         '"options": {"A": "...", "B": "...", "C": "...", "D": "..."},'
@@ -104,6 +110,79 @@ Exactly this structure:
 }}
 
 For non-MCQ types, do NOT include the options field.
+Generate exactly {count} questions. All questions must be directly answerable from the context.
+The marks field must always be {marks}. Do not change it."""
+
+    user_prompt = f"Generate questions based ONLY on the following context:\n\n{context}"
+    return system_prompt, user_prompt
+
+
+BILINGUAL_TYPE_NOTES: dict[str, str] = {
+    "MCQ": (
+        'Set "correct_option" to the letter of the correct option (A, B, C or D). '
+        'The "answer" field holds the full text of that option in both languages, without the letter.'
+    ),
+    "True/False": (
+        'The English answer MUST start with "True" or "False"; '
+        'the Arabic answer MUST start with "صح" or "خطأ" and agree with it. '
+        "Follow it with a one-sentence justification."
+    ),
+    "Fill in the Blanks": (
+        "Both the English and the Arabic sentence MUST contain exactly one blank written as '______'."
+    ),
+}
+
+
+def _build_bilingual_prompts(
+    context: str,
+    q_type: str,
+    difficulty_instr: str,
+    type_instr: str,
+    count: int,
+    marks: int,
+) -> tuple[str, str]:
+    """Prompts that ask for every text field in English and Arabic together."""
+
+    is_mcq = q_type == "MCQ"
+    options_note = (
+        '"options": {"A": {"en": "...", "ar": "..."}, "B": {"en": "...", "ar": "..."}, '
+        '"C": {"en": "...", "ar": "..."}, "D": {"en": "...", "ar": "..."}},\n      '
+        '"correct_option": "A",\n      '
+        if is_mcq
+        else ""
+    )
+    # The MCQ type text asks for 'A - text' answers; the bilingual format replaces that.
+    type_text = type_instr.split(" The answer field")[0] if is_mcq else type_instr
+    type_note = BILINGUAL_TYPE_NOTES.get(q_type, "")
+
+    system_prompt = f"""You are an expert exam paper designer with 20 years of experience, writing for a bilingual (English and Arabic) school.
+
+DIFFICULTY REQUIREMENT:
+{difficulty_instr}
+
+QUESTION TYPE REQUIREMENT:
+{type_text}
+{type_note}
+
+LANGUAGE REQUIREMENT:
+Write every text field twice: "en" in clear English and "ar" in Modern Standard Arabic.
+The two versions must say the same thing. Keep numbers, units, formulas and symbols identical in both.
+Use the source material's terminology; the source may be in either language.
+
+CRITICAL OUTPUT RULE:
+Return ONLY a valid JSON object. No markdown formatting, no explanation, no preamble.
+Exactly this structure:
+{{
+  "questions": [
+    {{
+      "question": {{"en": "the question in English", "ar": "السؤال بالعربية"}},
+      {options_note}"answer": {{"en": "the correct answer in English", "ar": "الإجابة الصحيحة بالعربية"}},
+      "marks": {marks}
+    }}
+  ]
+}}
+
+{"" if is_mcq else 'Do NOT include "options" or "correct_option" fields.'}
 Generate exactly {count} questions. All questions must be directly answerable from the context.
 The marks field must always be {marks}. Do not change it."""
 

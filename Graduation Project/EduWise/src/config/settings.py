@@ -10,6 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # Load environment variables
 load_dotenv(PROJECT_ROOT / ".env")
+STORAGE_ROOT = Path(os.getenv("EDUWISE_STORAGE_ROOT", PROJECT_ROOT / "storage"))
 
 
 @dataclass(frozen=True)
@@ -63,13 +64,13 @@ class RAGSettings:
 
     # Storage Configuration
     documents_dir: Path = field(
-        default_factory=lambda: PROJECT_ROOT / "storage" / "documents"
+        default_factory=lambda: STORAGE_ROOT / "documents"
     )
     generated_exams_dir: Path = field(
-        default_factory=lambda: PROJECT_ROOT / "storage" / "generated_exams"
+        default_factory=lambda: STORAGE_ROOT / "generated_exams"
     )
     vector_indexes_dir: Path = field(
-        default_factory=lambda: PROJECT_ROOT / "storage" / "vector_indexes"
+        default_factory=lambda: STORAGE_ROOT / "vector_indexes"
     )
 
     # Question Types
@@ -98,11 +99,11 @@ class RAGSettings:
         self.generated_exams_dir.mkdir(parents=True, exist_ok=True)
         self.vector_indexes_dir.mkdir(parents=True, exist_ok=True)
 
-    def validate(self) -> None:
-        if not self.groq_api_key:
+    def validate(self, *, require_groq: bool = True, require_gemini: bool = True) -> None:
+        if require_groq and not self.groq_api_key:
             raise ValueError("Missing GROQ_API_KEY in .env")
 
-        if not self.gemini_api_key:
+        if require_gemini and not self.gemini_api_key:
             raise ValueError("Missing GEMINI_API_KEY in .env")
 
         if self.chunk_size <= 0:

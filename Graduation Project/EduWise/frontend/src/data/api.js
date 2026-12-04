@@ -1,25 +1,8 @@
-import axios from 'axios';
+import { accountHeader, request } from './client.js';
+import { automationApi } from './automationApi.js';
+import { ragApi } from './ragApi.js';
+import { riskApi } from './riskApi.js';
 
-const client = axios.create({
-  baseURL: '/api',
-  timeout: 10_000,
-  headers: { Accept: 'application/json' },
-  responseType: 'json',
-  transitional: { silentJSONParsing: false },
-});
-
-async function request(config) {
-  try {
-    return (await client.request(config)).data;
-  } catch (error) {
-    if (axios.isCancel(error)) throw error;
-    const code = error.response?.data?.error?.code
-      || (error.response?.status === 401 ? 'AUTH_REQUIRED' : 'API_UNAVAILABLE');
-    throw Object.assign(new Error(code), { code });
-  }
-}
-
-const accountHeader = id => ({ 'X-Workspace-Account': id });
 export const api = {
   session: signal => request({ method: 'get', url: '/session', signal }),
   login: (email, password) => request({ method: 'post', url: '/session', data: { email, password } }),
@@ -32,4 +15,7 @@ export const api = {
     headers: { ...accountHeader(actorId), 'Idempotency-Key': idempotencyKey },
     data: { command, input, expectedRevision },
   }),
+  ...ragApi,
+  ...riskApi,
+  ...automationApi,
 };

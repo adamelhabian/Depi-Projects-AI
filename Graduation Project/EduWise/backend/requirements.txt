@@ -1,0 +1,12 @@
+# Direct runtime dependencies of the API (pip resolves the transitive ones).
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
+pydantic==2.14.4
+email-validator==2.4.0
+SQLAlchemy==2.1.9
+alembic==1.20.1
+PyMySQL==1.2.4
+python-dotenv==1.2.4
+PyJWT==2.10.1
+pwdlib[argon2]==0.2.1
