@@ -1,0 +1,29 @@
+# Runtime dependencies for the deployed API (src/main.py) on Railway or Render.
+# requirements.txt also holds notebook and evaluation packages (bert-score pulls
+# in PyTorch), which the API never imports and would bloat the image.
+
+# Web server
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
+pydantic==2.14.4
+python-dotenv==1.2.4
+requests==2.34.2
+httpx==0.28.1
+
+# Academic risk model
+numpy==2.5.5
+pandas==3.1.1
+scikit-learn==1.9.1
+scipy==1.18.1
+xgboost==3.4.1
+joblib==1.6.0
+
+# RAG exam generation
+faiss-cpu==1.16.0
+pymupdf==2.1
+langchain-text-splitters==1.1.3
+groq==1.7.0
+google-genai==3.6.1
+textstat==0.7.13
+reportlab==5.1.0
