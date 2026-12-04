@@ -1,6 +1,7 @@
 import { applyOperation, requireRule, validateWorkspace } from '../domain/workspace.js';
 
-export function commitWorkspaceCommand(state, command, input, { role, actorId, idempotencyKey, expectedRevision, now, uuid, contentOperation }) {
+export function commitWorkspaceCommand(state, command, input, { role, actorId, idempotencyKey, expectedRevision, now, uuid, contentOperation, serverOnly = false }) {
+  if (command === 'automation.alert.record') requireRule(serverOnly === true, 'FORBIDDEN');
   const key = actorId ? `${actorId}:${idempotencyKey}` : idempotencyKey;
   const fingerprint = JSON.stringify({ command, input, role });
   const previous = Object.hasOwn(state.idempotency, key) && state.idempotency[key];
@@ -9,9 +10,10 @@ export function commitWorkspaceCommand(state, command, input, { role, actorId, i
     return state;
   }
   requireRule(idempotencyKey && expectedRevision === state.revision, 'CONFLICT');
-  const context = { role, actorId, id: uuid(), now: now() };
+  const context = { role, actorId, id: uuid(), now: now(), serverOnly };
   const operation = command.startsWith('content.') || command.startsWith('automation.') ? contentOperation : applyOperation;
   const next = operation(state, command, input, context);
+  if (next === state) return state;
   next.revision++;
   next.updatedAt = context.now;
   next.idempotency[key] = { fingerprint, at: context.now };

@@ -2,6 +2,23 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "outputDirectory": "dist",
-  "redirects": [{ "source": "/brand", "destination": "/brand/", "permanent": true }],
-  "rewrites": [{ "source": "/brand/", "destination": "/brand/index.html" }]
+  "redirects": [
+    {
+      "source": "/brand",
+      "destination": "/brand/",
+      "permanent": true
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/brand/",
+      "destination": "/brand/index.html"
+    }
+  ],
+  "fluid": true,
+  "functions": {
+    "api/rag/exams/index.js": {
+      "maxDuration": 300
+    }
+  }
 }

@@ -1,5 +1,12 @@
 import { verifyAccount } from './accounts.mjs';
 import { DomainError, requireRule } from '../src/domain/workspace.js';
+import * as automationRoutes from './routes/automation.mjs';
+import * as ragRoutes from './routes/rag.mjs';
+import * as riskRoutes from './routes/risk.mjs';
+
+// Each AI feature owns one route module; see server/routes/README.md.
+const extensions = [['/api/rag/', ragRoutes], ['/api/risk/', riskRoutes], ['/api/automation/', automationRoutes]];
+const extensionFor = pathname => extensions.find(([prefix]) => pathname.startsWith(prefix))?.[1];
 
 const sessionDuration = 8 * 60 * 60 * 1000;
 
@@ -32,16 +39,18 @@ async function readBody(request) {
 const statusCodes = {
   AUTH_REQUIRED: 401, INVALID_CREDENTIALS: 401, FORBIDDEN: 403, NOT_FOUND: 404,
   CONFLICT: 409, IDEMPOTENCY_CONFLICT: 409, PAYLOAD_TOO_LARGE: 413, JSON_REQUIRED: 415,
-  TOO_MANY_ATTEMPTS: 429, CORRUPT: 500,
+  TOO_MANY_ATTEMPTS: 429, QUEUE_FULL: 429, CORRUPT: 500,
+  AI_UNAVAILABLE: 503, AI_NOT_CONFIGURED: 503, AI_TIMEOUT: 504,
 };
 
-export function createHandler({ workspace, accounts, sessions, secure = false, origin = process.env.EDUFLOW_ORIGIN }) {
+export function createHandler({ workspace, accounts, sessions, secure = false, origin = process.env.EDUFLOW_ORIGIN, defer }) {
   let attempts = 0;
   let attemptsResetAt = 0;
   const cookie = (token, seconds) => `eduflow_session=${token}; Max-Age=${seconds}; Path=/api; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 
   async function handle(request, response) {
-    const route = `${request.method} ${new URL(request.url, 'http://localhost').pathname}`;
+    const url = new URL(request.url, 'http://localhost');
+    const route = `${request.method} ${url.pathname}`;
     const { origin: requestOrigin, host, 'sec-fetch-site': fetchSite } = request.headers;
     const externalOrigin = origin || `${secure ? 'https' : 'http'}://${host}`;
     requireRule(fetchSite !== 'cross-site' && (!requestOrigin || requestOrigin === externalOrigin), 'FORBIDDEN');
@@ -70,6 +79,16 @@ export function createHandler({ workspace, accounts, sessions, secure = false, o
     }
     const session = token && await sessions.get(token);
     const user = session?.expiresAt > now ? await workspace.getUser(session.userId) : undefined;
+    const extension = extensionFor(url.pathname);
+    if (extension) {
+      // Feature modules only ever see authenticated users; they read the raw
+      // request themselves so uploads can stream past the JSON body limit.
+      requireRule(user, 'AUTH_REQUIRED');
+      requireAccountMatch(request, user);
+      const handled = await extension.handle({ request, response, route, url, user, workspace, readBody, send, requireRule, DomainError, defer });
+      if (handled !== false) return;
+      return send(response, 404, { error: { code: 'NOT_FOUND' } });
+    }
     if (route === 'GET /api/session') {
       requireRule(user, 'AUTH_REQUIRED');
       return send(response, 200, { user });

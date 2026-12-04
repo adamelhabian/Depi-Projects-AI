@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { AlertDialog } from '@base-ui/react/alert-dialog';
 import { Plus, Download, UsersRound } from 'lucide-react';
 import { useAction, useWorkspace } from '../data/WorkspaceProvider';
+import { attendanceInputs, riskEvaluations } from '../data/riskApi';
 import { calendarDate, chargeBalance, eligible, outstanding } from '../domain/workspace';
 import { Button, Modal, cn, Field, Feedback, Heading, NoRecords, Status, Submit, Table, SearchField, AnimatedSegmented, InteractiveItem } from '../components/ui';
 import { exportStudentCsv } from '../utils/exports';
@@ -34,7 +35,7 @@ function EnrollmentForm({ student }) {
       <Field label={t('Start date', 'تاريخ البداية')}><input type="date" required value={startDate} onChange={e => setStart(e.target.value)} /></Field>
       <Field label={t('End date · optional', 'تاريخ النهاية · اختياري')}><input type="date" value={endDate} onChange={e => setEnd(e.target.value)} /></Field>
       {dateError && <p role="alert" className="form-error">{dateError}</p>}
-      <Feedback action={action} /><Submit action={{ ...action, busy: action.busy || Boolean(dateError) }}>{t('Add enrollment', 'إضافة اشتراك')}</Submit>
+      <Feedback action={action} /><Submit action={action} disabled={Boolean(dateError)}>{t('Add enrollment', 'إضافة اشتراك')}</Submit>
     </form><p className="info-note">{t('Enrollment defines session eligibility. A payment is not an enrollment; outstanding fees do not automatically block attendance.', 'الاشتراك يحدد أهلية حضور الحصص. التحصيل مش اشتراك، والمتأخرات لا تمنع الحضور تلقائياً.')}</p>
   </div>;
 }
@@ -47,6 +48,32 @@ function GroupForm({ onDone }) {
     <Field label={t('Grade', 'الصف')}><select value={form.grade} onChange={e => setForm({ ...form, grade: e.target.value })}><option value="12">{grade('12')}</option><option value="11">{grade('11')}</option></select></Field>
     <Feedback action={action} /><Submit action={action} />
   </form>;
+}
+const badgeTones = { safe: ['rgba(16, 185, 129, 0.12)', '#047857'], watch: ['rgba(245, 158, 11, 0.14)', '#b45309'], risk: ['rgba(239, 68, 68, 0.12)', '#b91c1c'] };
+function Badge({ tone, title, children }) {
+  const [backgroundColor, color] = badgeTones[tone];
+  return <span title={title} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600, backgroundColor, color }}>{children}</span>;
+}
+const modelLevels = { low: ['safe', 'Low', 'منخفض'], moderate: ['watch', 'Watch', 'متابعة'], high: ['risk', 'High', 'مرتفع'] };
+// The list never calls the model (one request per row would be costly). It shows the
+// result a student profile fetched in this tab while the attendance behind it is
+// unchanged, and otherwise the attendance rule, named as such. The demo keeps its badge.
+function RiskBadges({ studentId, evidence }) {
+  const { t, isDemo, account } = useWorkspace();
+  useSyncExternalStore(riskEvaluations.subscribe, riskEvaluations.version);
+  const flagged = evidence.rate < 60 || evidence.absent >= 3;
+  if (isDemo) return <Badge tone={flagged ? 'risk' : 'safe'}>{flagged ? t('At-Risk · AI', 'خطر تعثر · ذكاء اصطناعي') : t('Safe · AI', 'مستقر · ذكاء اصطناعي')}</Badge>;
+  const saved = riskEvaluations.get(account?.id, studentId);
+  const evaluation = saved?.inputs === attendanceInputs(evidence) ? saved.evaluation : null;
+  const [tone, en, ar] = modelLevels[evaluation?.level] ?? [];
+  return <>
+    {tone && <Badge tone={tone} title={t('Result of the trained risk model, from saved attendance only.', 'نتيجة نموذج المخاطر المدرّب، من الحضور المحفوظ فقط.')}>
+      {t('AI', 'ذكاء اصطناعي')} <bdi dir="ltr">{Math.round(evaluation.probability * 100)}%</bdi> · {t(en, ar)}
+    </Badge>}
+    {(flagged || !tone) && <Badge tone={flagged ? 'risk' : 'safe'} title={t('Attendance rule: under 60% or 3+ recorded absences. Open the profile for the AI evaluation.', 'قاعدة الحضور: أقل من 60% أو 3 غيابات مسجلة فأكثر. افتح ملف الطالب لتقييم الذكاء الاصطناعي.')}>
+      {flagged ? t('Attendance risk', 'خطر بسبب الغياب') : t('Attendance OK', 'الحضور منتظم')}
+    </Badge>}
+  </>;
 }
 export function Students() {
   const { data, t, pick, can, money } = useWorkspace();
@@ -71,15 +98,7 @@ export function Students() {
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="bar-badge attendance-badge">{evidence.rate === null ? t('No attendance evidence', 'لا توجد بيانات حضور') : `${evidence.rate}% ${t('attendance', 'حضور')}`}</span>
               {evidence.absent > 0 && <span className="record-status">{evidence.absent} {t('recorded absences', 'غياب مسجّل')}</span>}
-              {evidence.rate !== null && (
-                <span style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600,
-                  backgroundColor: (evidence.rate < 60 || evidence.absent >= 3) ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)',
-                  color: (evidence.rate < 60 || evidence.absent >= 3) ? '#b91c1c' : '#047857'
-                }}>
-                  {(evidence.rate < 60 || evidence.absent >= 3) ? t('At-Risk · AI', 'خطر تعثر · ذكاء اصطناعي') : t('Safe · AI', 'مستقر · ذكاء اصطناعي')}
-                </span>
-              )}
+              {evidence.rate !== null && <RiskBadges studentId={s.id} evidence={evidence} />}
             </div>
           </td>
           <td><Status value={s.status} /></td>

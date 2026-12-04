@@ -1,0 +1,4 @@
+segment,students_count,attendance_rate,homework_completion_rate,average_quiz_score,midterm_score,participation_score,missed_sessions_count,fee_delayed_days,share_pct
+0,191,0.78,0.73,67.92,66.56,67.56,1.69,2.86,6.4
+1,1572,0.86,0.84,74.39,74.66,75.2,0.95,2.59,52.4
+2,1237,0.64,0.57,54.17,53.61,52.21,2.75,2.29,41.2

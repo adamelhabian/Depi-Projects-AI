@@ -8,7 +8,7 @@ from secrets import compare_digest
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, StrictBool, ValidationError
 
@@ -20,6 +20,30 @@ from app.services.automation_service import (
     HomeworkSource, HomeworkSubmission, format_telegram_feedback, validate_homework_payload,
     AcademicRiskService, InvalidStudentData, get_config, get_risk_service, homework_context,
 )
+<<<<<<< HEAD:Graduation Project/EduWise/src/backend/app/routers/automation.py
+=======
+from src.ai_automation.integrations.n8n_client import N8nDispatchError
+from src.ai_automation.storage import (
+    AutomationConflict,
+    claim_alert,
+    finish_alert,
+    finish_homework_feedback,
+    get_alert,
+    get_homework,
+    list_student_homework,
+    reserve_alert,
+    save_homework,
+)
+from src.ai_automation.workflows.alert_dispatcher import dispatch_student_alert, format_parent_alert
+from src.ai_automation.workflows.homework_grader import (
+    HomeworkSource,
+    HomeworkSubmission,
+    format_telegram_feedback,
+    validate_homework_payload,
+)
+from src.backend.services.academic_risk_service import AcademicRiskService, InvalidStudentData
+
+>>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6:Graduation Project/EduWise/src/backend/api/v1/automation_endpoints.py
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["automation"])
 bearer = HTTPBearer(auto_error=False)
@@ -28,9 +52,9 @@ bearer = HTTPBearer(auto_error=False)
 def _require_token(variable: str, credentials: HTTPAuthorizationCredentials | None) -> None:
     expected = os.getenv(variable)
     if not expected:
-        raise HTTPException(503, "Automation credentials are not configured")
+        raise HTTPException(503, "API credentials are not configured")
     if not credentials or not compare_digest(credentials.credentials.encode(), expected.encode()):
-        raise HTTPException(401, "Invalid automation credentials", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Invalid API credentials", headers={"WWW-Authenticate": "Bearer"})
 
 
 def require_operator(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> None:
@@ -74,6 +98,10 @@ class AlertClaimRequest(Contract):
     event_id: Identifier
 
 
+class AlertRetryRequest(Contract):
+    student_id: Identifier
+
+
 class AlertAuditCallbackRequest(AlertClaimRequest):
     student_id: Identifier
     status: Literal["telegram_accepted", "delivery_unknown"]
@@ -103,6 +131,14 @@ def evaluate_risk(request: TriggerRiskEvalRequest) -> dict:
     if request.direct_risk_result:
         return request.direct_risk_result.model_dump()
     return {"is_at_risk": None, "risk_probability": None}
+
+
+def dispatch_reserved_alert(event_id: str) -> dict:
+    try:
+        return dispatch_student_alert(event_id)
+    except N8nDispatchError:
+        logger.warning("n8n did not acknowledge alert %s", event_id)
+        return {"event_id": event_id, "status": "dispatch_unconfirmed"}
 
 
 @router.post("/alerts/trigger-risk-eval", dependencies=[Depends(require_operator)])
@@ -159,12 +195,20 @@ def trigger_student_risk_eval(
     if delivery_status != "pending":
         result["dispatch_result"] = {"event_id": event_id, "status": delivery_status}
         return result
-    try:
-        result["dispatch_result"] = dispatch_student_alert(event_id)
-    except N8nDispatchError:
-        logger.warning("n8n did not acknowledge alert %s", event_id)
-        result["dispatch_result"] = {"event_id": event_id, "status": "dispatch_unconfirmed"}
+    result["dispatch_result"] = dispatch_reserved_alert(event_id)
     return result
+
+
+@router.post("/alerts/events/{event_id}/retry", dependencies=[Depends(require_operator)])
+def retry_alert_dispatch(event_id: Identifier, request: AlertRetryRequest) -> dict:
+    """Hand the same reserved alert back to n8n without changing its recipient or message."""
+    event = get_alert(event_id)
+    if not event or event["student_id"] != request.student_id:
+        raise HTTPException(404, "Alert event not found")
+    status = event["status"]
+    if status == "pending":
+        status = dispatch_reserved_alert(event_id)["status"]
+    return {"event_id": event_id, "status": status}
 
 
 @router.get("/alerts/events/{event_id}", dependencies=[Depends(require_operator)])
@@ -245,3 +289,14 @@ def get_homework_submission(submission_id: Identifier) -> dict:
     if not stored:
         raise HTTPException(404, "Homework submission not found")
     return stored
+
+
+@router.get("/homework/students/{student_id}/submissions", dependencies=[Depends(require_operator)])
+def list_student_homework_submissions(
+    student_id: Identifier,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+) -> dict:
+    """Graded submissions of one roster student, newest first; ``next_before`` pages onward."""
+    items, next_before = list_student_homework(student_id, limit, before)
+    return {"student_id": student_id, "items": items, "next_before": next_before}

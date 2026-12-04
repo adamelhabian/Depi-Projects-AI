@@ -1,0 +1,19 @@
+# Railway CLI upload: send only what the Dockerfile copies.
+# Leading "/" anchors to this folder, so src/backend is kept.
+/.venv
+.env
+.env.*
+.pytest_cache
+.pytest_temp
+**/__pycache__
+/frontend
+/backend
+/data
+/tests
+/var
+/deploy
+*.ogg
+*.md
+# .gitignore drops storage/**; the trained pipelines there are force-tracked and must ship.
+!/storage/models/
+!/storage/models/*.joblib

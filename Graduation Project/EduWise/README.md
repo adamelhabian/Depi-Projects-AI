@@ -10,7 +10,7 @@ The system integrates Machine Learning, AI, and automation to improve educationa
 
 [Sign in to EduFlow AI](https://eduflow-ai-brand.vercel.app/) to access the shared workspace. The [sample workspace](https://eduflow-ai-brand.vercel.app/?mode=demo#overview) runs with sample data in the browser.
 
-The [AI automation module documentation](src/ai_automation/README.md) and [n8n automation runbook](src/ai_automation/n8n_ai_automation_plan.md) explain how to configure and verify Telegram guardian alerts and Gemini-assisted homework grading.
+The [operations runbook](RUNBOOK.md) covers hosting, secrets, tests, deployment, moving n8n to another account and the demo checklist. The [AI automation module documentation](src/ai_automation/README.md) and [n8n automation runbook](src/ai_automation/n8n_ai_automation_plan.md) explain how to configure and verify Telegram guardian alerts and Gemini-assisted homework grading.
 
 ## 2. System Users
 
@@ -237,6 +237,10 @@ The main goal is to reduce teachers' administrative workload, organize education
 > AI-generated content and predictions are decision-support tools. Teachers remain responsible for reviewing generated exams and making final educational decisions.
 
 ## Academic risk and parent alerts
+
+The authenticated [EduFlow website](frontend/README.md) integrates PDF exam generation, attendance-based risk evaluation and What-If simulation, and Telegram alerts and homework. The website server proxies the Python API and holds the service tokens. The [feature routes](frontend/server/routes/README.md) document the website endpoints.
+
+The separately deployable [FastAPI/MySQL core backend](backend/CONTRACT.md) has its own account and data model. The existing website continues to use the JSON workspace while the team reviews the MySQL adapter contract.
 
 Run these commands from `Graduation Project/EduWise` using Python 3.13. The supplied CSVs, model, and report are ready to use. To reproduce them on Windows:
 
