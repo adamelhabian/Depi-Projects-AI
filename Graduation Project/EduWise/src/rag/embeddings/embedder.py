@@ -6,7 +6,7 @@ import numpy as np
 from google import genai
 from google.genai import types
 
-from config.settings import settings
+from src.config.settings import settings
 
 
 class TextEmbedder:

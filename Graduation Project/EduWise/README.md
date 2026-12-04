@@ -101,11 +101,16 @@ EduWise/
 │   │   └── settings.py             # Application configuration
 │   │
 │   ├── backend/
-│   │   ├── routes/                 # API endpoints
-│   │   ├── schemas/                # Request/response validation
-│   │   ├── services/               # Business logic
-│   │   ├── database/               # Database connection and queries
-│   │   └── main.py                 # FastAPI entry point
+│   │   ├── app/
+│   │   │   ├── routers/            # All FastAPI endpoints, including automation
+│   │   │   ├── services/           # All application and ML service classes
+│   │   │   ├── schemas/            # Request/response validation
+│   │   │   ├── models/             # SQLAlchemy models
+│   │   │   ├── dependencies/       # Authentication and ownership dependencies
+│   │   │   ├── database/           # Database connection and seed
+│   │   │   └── main.py             # Single canonical FastAPI application
+│   │   ├── Dockerfile
+│   │   └── compose.yaml
 │   │
 │   ├── machine_learning/
 │   │   ├── preprocessing/          # Data cleaning and preparation
@@ -155,7 +160,37 @@ EduWise/
 | `frontend/`             | Contain the user interface and frontend application.                         |
 | `tests/`                | Contain tests for backend, ML, and RAG components.                           |
 
-_Note: This structure represents the planned architecture. Directories and files can be added as implementation progresses._
+All HTTP endpoints are registered by `src/backend/app/main.py` from `src/backend/app/routers/`. Business logic and service classes are centralized in `src/backend/app/services/`. `src/main.py` remains a compatibility entry point for the canonical application.
+
+### RAG and AI Automation API
+
+The RAG HTTP surface is registered in `src/backend/app/routers/rag.py` and delegates to `src/backend/app/services/rag_service.py`, which uses the existing `src/rag` pipeline. The AI Automation HTTP surface is in `src/backend/app/routers/automation.py` and delegates through `src/backend/app/services/automation_service.py` to the existing workflows, n8n integration, and SQLite persistence.
+
+RAG endpoints (all require an authenticated staff account with exam permission):
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/rag/health` | RAG service health |
+| `POST` | `/api/v1/rag/documents/upload` | Upload a PDF (20 MB maximum) using multipart field `file` |
+| `GET` | `/api/v1/rag/documents` | List uploaded PDFs |
+| `POST` | `/api/v1/rag/documents/{document_id}/ingest` | Extract text, chunk, embed, and save the FAISS index |
+| `POST` | `/api/v1/rag/exams/generate` | Generate an exam from the selected PDF |
+| `DELETE` | `/api/v1/rag/documents/{document_id}` | Delete a PDF and its associated FAISS index files |
+
+AI Automation endpoints (bearer tokens are separate from user login):
+
+| Method | Endpoint | Auth token |
+|---|---|---|
+| `POST` | `/api/v1/alerts/trigger-risk-eval` | `EDUWISE_AUTOMATION_OPERATOR_TOKEN` |
+| `GET` | `/api/v1/alerts/events/{event_id}` | Operator |
+| `POST` | `/api/v1/alerts/claim` | `EDUWISE_AUTOMATION_CALLBACK_TOKEN` |
+| `POST` | `/api/v1/alerts/audit-callback` | Callback |
+| `POST` | `/api/v1/homework/context` | Callback |
+| `POST` | `/api/v1/homework/submissions` | Callback |
+| `POST` | `/api/v1/homework/feedback-callback` | Callback |
+| `GET` | `/api/v1/homework/submissions/{submission_id}` | Operator |
+
+Set `GROQ_API_KEY` and `GEMINI_API_KEY` in the root `.env` before using RAG ingestion or generation. Copy `.env.example` as a starting point; never commit real credentials. Upload a PDF, ingest it, then submit its returned `document_id` to the exam-generation endpoint.
 
 ## 5. Development Team & Responsibilities
 
@@ -223,7 +258,7 @@ The seed-42 generator produces 3,000 fictional student snapshots. The binary lab
 Create one service per worker and load only a trusted, project-controlled joblib file. The load checks the recorded Python major/minor and model-library versions. Map `InvalidStudentData` to an input error and `ModelUnavailableError` to a service availability error.
 
 ```python
-from src.backend.services.academic_risk_service import AcademicRiskService
+from src.backend.app.services.academic_risk_service import AcademicRiskService
 
 service = AcademicRiskService()
 result = service.predict({
@@ -261,3 +296,17 @@ simulation = service.simulate_what_if(student_data, improvements={
 
 Workflows for parent communication, absence alerts, and automated follow-ups are decoupled from the core ML model. They are orchestrated via an external **n8n** automation workflow triggered by API webhooks upon student evaluation events. See the [AI automation module documentation](src/ai_automation/README.md) for endpoint contracts, SQLite audit tables, and Telegram bot commands.
 
+
+
+## Backend API — unified entry point
+
+All API modules (management, authentication, academic-risk automation, and n8n callbacks) are mounted in one FastAPI application. The endpoint modules live only in `src/backend/app/routers/`; application services live only in `src/backend/app/services/`.
+
+Run from the project root after installing the unified `requirements.txt`. Configure `src/backend/.env` from `src/backend/.env.example` for the API/database/automation tokens, and configure the root `.env` from `.env.example` with `GROQ_API_KEY` and `GEMINI_API_KEY` for RAG:
+
+```bash
+python -m pip install -r requirements.txt
+uvicorn src.main:app --reload
+```
+
+The API docs are available at `/docs` and the health check at `/health`. For Docker, run `docker compose -f src/backend/compose.yaml up --build` from the project root (or run `docker compose up --build` from `src/backend/`).

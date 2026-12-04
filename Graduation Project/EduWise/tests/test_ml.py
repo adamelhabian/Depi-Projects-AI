@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from data.generate_academic_data import generate_data
-from src.backend.services.academic_risk_service import AcademicRiskService, InvalidStudentData
+from src.backend.app.services.academic_risk_service import AcademicRiskService, InvalidStudentData
 from src.config.settings import METRICS_PATH, RAW_DATA, TEST_DATA, TRAIN_DATA
 from src.machine_learning.evaluation.evaluate_academic_risk import evaluate
 from src.machine_learning.models.academic_risk_model import AcademicRiskModel, ModelUnavailableError

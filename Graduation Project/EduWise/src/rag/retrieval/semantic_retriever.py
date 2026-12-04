@@ -1,8 +1,8 @@
 # Dense semantic retrieval
 # يستقبل سؤال المستخدم، يحوّله إلى Embedding، وبعدها يبحث في FAISS عن أكثر الـ chunks تشابهًا مع السؤال.
 
-from rag.embeddings.embedder import TextEmbedder
-from rag.vector_store.base import BaseVectorStore
+from src.rag.embeddings.embedder import TextEmbedder
+from src.rag.vector_store.base import BaseVectorStore
 
 class SemanticRetriever:
     def __init__(self, vector_store: BaseVectorStore, embedder: TextEmbedder) -> None:

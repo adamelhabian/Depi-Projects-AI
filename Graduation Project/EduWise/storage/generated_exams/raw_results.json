@@ -1,0 +1,41 @@
+{
+  "subject": "Study Material",
+  "source_file": "E:\\programming\\depi\\final project\\Graduation Project\\EduWise\\storage\\documents\\7e9b1b89-b258-4ad7-82bc-105bc3f688c0.pdf",
+  "difficulty": "Normal",
+  "results": {
+    "MCQ": [
+      {
+        "question": "Which term refers to the process of converting ciphertext back to the original plaintext?",
+        "options": {
+          "A": "Encryption",
+          "B": "Decryption",
+          "C": "Cipher",
+          "D": "Key"
+        },
+        "answer": "B - Decryption",
+        "marks": 1
+      }
+    ]
+  },
+  "metrics": {
+    "retrieval": {
+      "MCQ": {
+        "query": "Normal level MCQ questions covering main concepts, definitions, and key topics",
+        "retrieved_count": 4,
+        "similarity_scores": [
+          0.7418,
+          0.7251,
+          0.721,
+          0.7192
+        ],
+        "average_similarity": 0.7268,
+        "context_chars": 1558
+      }
+    },
+    "generation_complexity": {
+      "flesch_kincaid_grade": 10.1,
+      "flesch_reading_ease": 47.6,
+      "questions_analyzed": 1
+    }
+  }
+}

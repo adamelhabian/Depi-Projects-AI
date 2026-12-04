@@ -1,7 +1,7 @@
 # Retrieval evaluation
 
-from rag.embeddings.embedder import TextEmbedder
-from rag.vector_store.faiss_store import FaissVectorStore
+from src.rag.embeddings.embedder import TextEmbedder
+from src.rag.vector_store.faiss_store import FaissVectorStore
 
 
 def evaluate_retrieval_context(

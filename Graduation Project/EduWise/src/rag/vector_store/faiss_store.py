@@ -13,8 +13,8 @@ from pathlib import Path
 import faiss
 import numpy as np
 
-from rag.vector_store.base import BaseVectorStore
-from config.settings import settings
+from src.rag.vector_store.base import BaseVectorStore
+from src.config.settings import settings
 
 
 class FaissVectorStore(BaseVectorStore):

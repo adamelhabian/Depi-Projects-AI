@@ -3,12 +3,12 @@ import json
 import logging
 import re
 
-from rag.generation.llm_client import GroqLLMClient
-from rag.generation.prompt import (
+from src.rag.generation.llm_client import GroqLLMClient
+from src.rag.generation.prompt import (
     DEFAULT_MARKS_PER_TYPE,
     build_generation_prompts,
 )
-from rag.validation.exam_validator import validate_questions
+from src.rag.validation.exam_validator import validate_questions
 
 
 logger = logging.getLogger(__name__)

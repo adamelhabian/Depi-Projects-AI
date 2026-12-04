@@ -1,0 +1,87 @@
+{
+  "exam_id": "b96a20d7-e3c5-4d71-9b92-2519a7352c3f",
+  "subject": "Study Material",
+  "source_file": "E:\\programming\\depi\\final project\\Graduation Project\\EduWise\\storage\\documents\\89215b5f-f52d-4892-87e9-fcae056254a8.pdf",
+  "difficulty": "Normal",
+  "results": {
+    "MCQ": [
+      {
+        "question": "On what date did attackers compromise Twitter accounts belonging to prominent politicians, business leaders, celebrities, and cryptocurrency companies?",
+        "options": {
+          "A": "July 15, 2020",
+          "B": "July 30, 2020",
+          "C": "August 1, 2020",
+          "D": "June 15, 2020"
+        },
+        "answer": "A - July 15, 2020",
+        "marks": 1
+      },
+      {
+        "question": "How many Twitter accounts were targeted during the July 2020 compromise?",
+        "options": {
+          "A": "130 accounts",
+          "B": "45 accounts",
+          "C": "36 accounts",
+          "D": "7 accounts"
+        },
+        "answer": "A - 130 accounts",
+        "marks": 1
+      },
+      {
+        "question": "Which sources reported the scale of the compromise, including accounts targeted and data accessed?",
+        "options": {
+          "A": "Twitter’s July 30 update and the NYDFS investigation",
+          "B": "U.S. Securities and Exchange Commission 10-K filing",
+          "C": "The New York Times investigative report",
+          "D": "Bloomberg security briefing"
+        },
+        "answer": "A - Twitter’s July 30 update and the NYDFS investigation",
+        "marks": 1
+      },
+      {
+        "question": "Which of the following was identified as a wider risk of compromised trusted accounts?",
+        "options": {
+          "A": "Spread misinformation",
+          "B": "Manipulate markets",
+          "C": "Impersonate public officials",
+          "D": "All of the above"
+        },
+        "answer": "D - All of the above",
+        "marks": 1
+      },
+      {
+        "question": "According to the NYDFS investigation, what issue became common during the COVID-19 pandemic that helped attackers create a believable scenario for callers?",
+        "options": {
+          "A": "VPN support issues",
+          "B": "Two-factor authentication failures",
+          "C": "Phishing emails",
+          "D": "Account lockouts"
+        },
+        "answer": "A - VPN support issues",
+        "marks": 1
+      }
+    ]
+  },
+  "metrics": {
+    "retrieval": {
+      "MCQ": {
+        "query": "Normal level MCQ questions covering main concepts, definitions, and key topics",
+        "retrieved_count": 5,
+        "similarity_scores": [
+          0.7036,
+          0.683,
+          0.6806,
+          0.6798,
+          0.6788
+        ],
+        "average_similarity": 0.6852,
+        "context_chars": 1911
+      }
+    },
+    "generation_complexity": {
+      "flesch_kincaid_grade": 13.72,
+      "flesch_reading_ease": 24.81,
+      "questions_analyzed": 5
+    }
+  }
+}

@@ -1,7 +1,7 @@
 # LLM API integration
 
 from groq import Groq
-from config.settings import settings
+from src.config.settings import settings
 
 class GroqLLMClient:
     def __init__(self) -> None:

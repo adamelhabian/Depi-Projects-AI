@@ -1,0 +1,37 @@
+=================================================================
+                      EXAM PAPER
+  Subject     : Study Material
+  Source File : 7e9b1b89-b258-4ad7-82bc-105bc3f688c0.pdf
+  Difficulty  : Normal
+  Generator   : AI Exam Paper Generator (RAG + Groq openai/gpt-oss-20b)
+  Note        : All questions are grounded in the uploaded document.
+=================================================================
+
+
+Section 1: MCQ
+('1 mark each')
+-----------------------------------------------------------------
+
+Q1. [1 mark]
+    Which term refers to the process of converting ciphertext back to the original plaintext?
+
+      A)  Encryption
+      B)  Decryption
+      C)  Cipher
+      D)  Key
+
+
+=================================================================
+  TOTAL MARKS: 1
+  TOTAL QUESTIONS: 1
+=================================================================
+
+=================================================================
+                       ANSWER KEY
+=================================================================
+
+Section 1: MCQ
+----------------------------------------
+Q1: B - Decryption
+
+=================================================================

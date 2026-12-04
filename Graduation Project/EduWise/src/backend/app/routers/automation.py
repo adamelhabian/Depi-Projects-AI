@@ -4,7 +4,6 @@ import hashlib
 import json
 import logging
 import os
-from functools import lru_cache
 from secrets import compare_digest
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -13,34 +12,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, StrictBool, ValidationError
 
-from src.ai_automation.automation_config import (
-    AutomationConfig,
-    Contract,
-    Identifier,
-    ShortText,
-    TelegramID,
-    load_automation_config,
+from app.services.automation_service import (
+    Contract, Identifier, ShortText, TelegramID,
+    N8nDispatchError, AutomationConflict,
+    claim_alert, finish_alert, finish_homework_feedback, get_alert, get_homework,
+    reserve_alert, save_homework, dispatch_student_alert, format_parent_alert,
+    HomeworkSource, HomeworkSubmission, format_telegram_feedback, validate_homework_payload,
+    AcademicRiskService, InvalidStudentData, get_config, get_risk_service, homework_context,
 )
-from src.ai_automation.integrations.n8n_client import N8nDispatchError
-from src.ai_automation.storage import (
-    AutomationConflict,
-    claim_alert,
-    finish_alert,
-    finish_homework_feedback,
-    get_alert,
-    get_homework,
-    reserve_alert,
-    save_homework,
-)
-from src.ai_automation.workflows.alert_dispatcher import dispatch_student_alert, format_parent_alert
-from src.ai_automation.workflows.homework_grader import (
-    HomeworkSource,
-    HomeworkSubmission,
-    format_telegram_feedback,
-    validate_homework_payload,
-)
-from src.backend.services.academic_risk_service import AcademicRiskService, InvalidStudentData
-
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["automation"])
 bearer = HTTPBearer(auto_error=False)
@@ -60,19 +39,6 @@ def require_operator(credentials: Annotated[HTTPAuthorizationCredentials | None,
 
 def require_workflow(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> None:
     _require_token("EDUWISE_AUTOMATION_CALLBACK_TOKEN", credentials)
-
-
-def get_config() -> AutomationConfig:
-    try:
-        return load_automation_config()
-    except (OSError, ValidationError, UnicodeError):
-        logger.error("Automation roster or rubrics could not be loaded")
-        raise HTTPException(503, "Automation roster or rubrics are unavailable") from None
-
-
-@lru_cache(maxsize=1)
-def get_risk_service() -> AcademicRiskService:
-    return AcademicRiskService()
 
 
 class RiskFactor(Contract):
@@ -231,13 +197,6 @@ def receive_alert_audit_callback(request: AlertAuditCallbackRequest) -> dict:
         raise HTTPException(409, str(exc)) from None
     return {"status": "received", "event_id": request.event_id}
 
-
-def homework_context(source: HomeworkSource):
-    config = get_config()
-    for student_id, student in config.students.items():
-        if student.student_telegram_id == source.telegram_user_id and source.assignment_code in student.assignments:
-            return student_id, config.assignments[source.assignment_code]
-    raise HTTPException(403, "Student account or assignment is not authorized")
 
 
 @router.post("/homework/context", dependencies=[Depends(require_workflow)])

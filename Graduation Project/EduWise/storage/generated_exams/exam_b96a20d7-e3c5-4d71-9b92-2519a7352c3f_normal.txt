@@ -1,0 +1,73 @@
+=================================================================
+                      EXAM PAPER
+  Subject     : Study Material
+  Source File : 89215b5f-f52d-4892-87e9-fcae056254a8.pdf
+  Difficulty  : Normal
+  Generator   : AI Exam Paper Generator (RAG + Groq openai/gpt-oss-20b)
+  Note        : All questions are grounded in the uploaded document.
+=================================================================
+
+
+Section 1: MCQ
+('1 mark each')
+-----------------------------------------------------------------
+
+Q1. [1 mark]
+    On what date did attackers compromise Twitter accounts belonging to prominent politicians, business leaders, celebrities, and cryptocurrency companies?
+
+      A)  July 15, 2020
+      B)  July 30, 2020
+      C)  August 1, 2020
+      D)  June 15, 2020
+
+Q2. [1 mark]
+    How many Twitter accounts were targeted during the July 2020 compromise?
+
+      A)  130 accounts
+      B)  45 accounts
+      C)  36 accounts
+      D)  7 accounts
+
+Q3. [1 mark]
+    Which sources reported the scale of the compromise, including accounts targeted and data accessed?
+
+      A)  Twitter’s July 30 update and the NYDFS investigation
+      B)  U.S. Securities and Exchange Commission 10-K filing
+      C)  The New York Times investigative report
+      D)  Bloomberg security briefing
+
+Q4. [1 mark]
+    Which of the following was identified as a wider risk of compromised trusted accounts?
+
+      A)  Spread misinformation
+      B)  Manipulate markets
+      C)  Impersonate public officials
+      D)  All of the above
+
+Q5. [1 mark]
+    According to the NYDFS investigation, what issue became common during the COVID-19 pandemic that helped attackers create a believable scenario for callers?
+
+      A)  VPN support issues
+      B)  Two-factor authentication failures
+      C)  Phishing emails
+      D)  Account lockouts
+
+
+=================================================================
+  TOTAL MARKS: 5
+  TOTAL QUESTIONS: 5
+=================================================================
+
+=================================================================
+                       ANSWER KEY
+=================================================================
+
+Section 1: MCQ
+----------------------------------------
+Q1: A - July 15, 2020
+Q2: A - 130 accounts
+Q3: A - Twitter’s July 30 update and the NYDFS investigation
+Q4: D - All of the above
+Q5: A - VPN support issues
+
+=================================================================

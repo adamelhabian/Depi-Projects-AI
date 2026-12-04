@@ -1,28 +1,34 @@
-# Environment variables
-.env
-.env.*
-
-# Allow the example template
-!.env.example
-
 # Python
 __pycache__/
 *.py[cod]
+*.pyd
+
+# Virtual environments
 .venv/
 venv/
+env/
 
-# Jupyter
-.ipynb_checkpoints/
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
 
 # IDE
 .vscode/
+.idea/
 
-
-# Keep placeholder files
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-
-# Local alert consent and provider records
-/var/
+# Testing
 .pytest_cache/
-.pytest_temp/
+.coverage
+htmlcov/
+
+# Logs
+*.log
+
+# Generated files
+*.pdf
+*.faiss
+
+# Python cache
+.mypy_cache/
+.ruff_cache/
