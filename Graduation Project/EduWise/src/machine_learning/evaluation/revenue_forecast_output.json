@@ -1,0 +1,66 @@
+{
+  "model_version": "revenue-forecast-v1-7999ca5c409f",
+  "currency": "EGP",
+  "last_actual_month": "2026-11",
+  "last_actual_revenue_egp": 3358336.71,
+  "horizon_months": 6,
+  "is_full_year": false,
+  "cards": {
+    "next_month_revenue_egp": 3364258.36,
+    "horizon_total_egp": 21480607.54,
+    "mom_change_pct": 0.18
+  },
+  "chart": [
+    {
+      "month": "2026-12",
+      "season": "study",
+      "predicted_revenue_egp": 3364258.36,
+      "lower_egp": 3179913.29,
+      "upper_egp": 3559290.23
+    },
+    {
+      "month": "2027-01",
+      "season": "study",
+      "predicted_revenue_egp": 3528642.79,
+      "lower_egp": 3258338.09,
+      "upper_egp": 3821371.39
+    },
+    {
+      "month": "2027-02",
+      "season": "study",
+      "predicted_revenue_egp": 3630254.22,
+      "lower_egp": 3292658.72,
+      "upper_egp": 4002463.3
+    },
+    {
+      "month": "2027-03",
+      "season": "study",
+      "predicted_revenue_egp": 3698098.63,
+      "lower_egp": 3303926.41,
+      "upper_egp": 4139297.25
+    },
+    {
+      "month": "2027-04",
+      "season": "study",
+      "predicted_revenue_egp": 3636716.03,
+      "lower_egp": 3206149.16,
+      "upper_egp": 4125105.48
+    },
+    {
+      "month": "2027-05",
+      "season": "study",
+      "predicted_revenue_egp": 3622637.52,
+      "lower_egp": 3155556.17,
+      "upper_egp": 4158855.64
+    }
+  ],
+  "accuracy": {
+    "mae_egp": 166021.5,
+    "mape_pct": 6.01,
+    "source": "rolling-origin validation on the training months"
+  },
+  "notes": [
+    "Revenue only (EGP); expenses and profit are not modelled.",
+    "lower_egp/upper_egp are an approximate 80% range that widens with forecast distance."
+  ]
+}
