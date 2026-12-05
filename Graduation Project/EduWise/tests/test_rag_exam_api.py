@@ -13,8 +13,8 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from src.backend.api.v1.rag_endpoints import get_rag_jobs
-from src.backend.services.rag_exam_service import (
+from app.routers.rag_endpoints import get_rag_jobs
+from src.backend.app.services.rag_exam_service import (
     ExamRequest,
     RagJobManager,
     RagLimits,

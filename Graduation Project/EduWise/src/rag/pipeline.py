@@ -3,15 +3,10 @@
 
 import json
 import time
-from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-<<<<<<< HEAD
 from uuid import UUID, uuid4
-from hashlib import sha256
-=======
-from uuid import uuid4
 
 import pymupdf
 
@@ -26,20 +21,6 @@ from src.rag.ingestion.chunker import split_text_into_chunks
 from src.rag.ingestion.pdf_loader import load_pdf_pages
 from src.rag.ingestion.text_cleaner import clean_pages
 from src.rag.retrieval.semantic_retriever import SemanticRetriever, join_hits
-from src.rag.vector_store.faiss_store import FaissVectorStore
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
-
-from src.config.settings import RAGSettings, settings
-from src.rag.embeddings.embedder import TextEmbedder
-from src.rag.evaluation.generation_metrics import measure_complexity
-from src.rag.evaluation.retrieval_metrics import evaluate_retrieval_context
-from src.rag.export.pdf_generator import format_exam_paper, generate_pdf_exam
-from src.rag.generation.exam_generator import ExamGenerator
-from src.rag.generation.llm_client import GroqLLMClient
-from src.rag.ingestion.chunker import split_text_into_chunks
-from src.rag.ingestion.pdf_loader import load_pdf_pages
-from src.rag.ingestion.text_cleaner import clean_pages
-from src.rag.retrieval.semantic_retriever import SemanticRetriever
 from src.rag.vector_store.faiss_store import FaissVectorStore
 
 
@@ -145,14 +126,10 @@ def generate_exam(
     questions_per_type: int | None = None,
     cfg: RAGSettings = settings,
     rate_limit_sleep: float = 1.0,
-<<<<<<< HEAD
-    exam_id: str | None = None,
-=======
     bilingual: bool = False,
     max_chunks: int | None = None,
     embedder: TextEmbedder | None = None,
     llm_client: GroqLLMClient | None = None,
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
 ) -> dict[str, Any]:
     """Run retrieval and generation only, without writing any exam files."""
 
@@ -185,21 +162,11 @@ def generate_exam(
     )
     chunks_count = vector_store._index.ntotal
 
-<<<<<<< HEAD
-    # 4. Semantic Retrieval
-=======
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
     semantic_retriever = SemanticRetriever(
         vector_store=vector_store,
         embedder=embedder,
     )
 
-<<<<<<< HEAD
-    # 5. LLM Client & Question Generator
-    llm_client = GroqLLMClient()
-
-=======
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
     generator = ExamGenerator(
         llm_client=llm_client or GroqLLMClient(),
         marks_per_type=cfg.marks_per_type,
@@ -233,10 +200,6 @@ def generate_exam(
         if rate_limit_sleep > 0 and index < len(active_types) - 1:
             time.sleep(rate_limit_sleep)
 
-<<<<<<< HEAD
-    # 6. Evaluation
-=======
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
     metrics = {
         "retrieval": retrieval_metrics,
         "generation_complexity": measure_complexity(
@@ -244,9 +207,6 @@ def generate_exam(
         ),
     }
 
-<<<<<<< HEAD
-    # 7. Export TXT, JSON & PDF
-=======
     return {
         "difficulty": active_difficulty,
         "question_types": list(active_types),
@@ -265,6 +225,7 @@ def run_exam_pipeline(
     questions_per_type: int | None = None,
     cfg: RAGSettings = settings,
     rate_limit_sleep: float = 1.0,
+    exam_id: str | None = None,
 ) -> dict[str, Any]:
     """Generate an exam and export it as TXT, JSON and PDF files."""
 
@@ -280,17 +241,13 @@ def run_exam_pipeline(
     rag_results = exam["rag_results"]
     metrics = exam["metrics"]
 
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
     out_dir = Path(cfg.generated_exams_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Every run gets its own file names, so two runs never overwrite each other.
     diff_slug = active_difficulty.lower().replace(" ", "_")
-    run_id = f"{datetime.now(timezone.utc):%Y%m%d_%H%M%S}_{uuid4().hex[:6]}"
-    stem = f"exam_paper_RAG_{diff_slug}_{run_id}"
-
-    # Generate a unique ID for every exam
     safe_exam_id = str(UUID(exam_id)) if exam_id else str(uuid4())
+    stem = f"exam_{safe_exam_id}_{diff_slug}"
 
     rag_text = format_exam_paper(
         sections=rag_results,
@@ -301,18 +258,9 @@ def run_exam_pipeline(
         model_name=cfg.groq_model,
     )
 
-<<<<<<< HEAD
-    # Unique filenames prevent overwriting previous exams
-    file_prefix = f"exam_{safe_exam_id}_{diff_slug}"
-
-    rag_txt_path = out_dir / f"{file_prefix}.txt"
-    json_path = out_dir / f"{file_prefix}.json"
-    rag_pdf_path = out_dir / f"{file_prefix}.pdf"
-=======
     rag_txt_path = out_dir / f"{stem}.txt"
-    json_path = out_dir / f"raw_results_{run_id}.json"
+    json_path = out_dir / f"{stem}.json"
     rag_pdf_path = out_dir / f"{stem}.pdf"
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
 
     rag_txt_path.write_text(
         rag_text,
@@ -345,12 +293,8 @@ def run_exam_pipeline(
     )
 
     return {
-<<<<<<< HEAD
         "exam_id": safe_exam_id,
-        "chunks_count": chunks_count,
-=======
         "chunks_count": exam["chunks_count"],
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
         "rag_results": rag_results,
         "metrics": metrics,
         "files": {

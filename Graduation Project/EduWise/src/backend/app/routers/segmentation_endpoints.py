@@ -21,8 +21,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.backend.services.academic_risk_service import InvalidStudentData
-from src.backend.services.student_segmentation_service import StudentSegmentationService
+from ..services.academic_risk_service import InvalidStudentData
+from ..services.student_segmentation_service import StudentSegmentationService
 from src.machine_learning.preprocessing.student_segmentation_preprocessor import StudentSegmentSnapshot
 
 from .ml_common import (

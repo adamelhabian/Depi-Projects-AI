@@ -7,8 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials
 
-from src.backend.api.v1.automation_endpoints import _require_token, bearer
-from src.backend.services.rag_exam_service import (
+from .automation import _require_token, bearer
+from src.backend.app.services.rag_exam_service import (
     DIFFICULTIES,
     QUESTION_TYPES,
     ExamRequest,
