@@ -22,8 +22,8 @@ from typing import Annotated, Literal, Self
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.backend.services.academic_risk_service import InvalidStudentData
-from src.backend.services.dropout_risk_service import DropoutRiskService
+from ..services.academic_risk_service import InvalidStudentData
+from ..services.dropout_risk_service import DropoutRiskService
 from src.machine_learning.preprocessing.dropout_risk_preprocessor import (
     AbsenceCount, DayCount, DropoutSnapshot, Rate, Score, TicketCount,
 )

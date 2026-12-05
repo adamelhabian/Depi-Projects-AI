@@ -8,8 +8,6 @@ from google import genai
 from google.genai import errors, types
 
 from src.config.settings import settings
-<<<<<<< HEAD
-=======
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +15,6 @@ logger = logging.getLogger(__name__)
 # batches keeps a long PDF from turning into hundreds of sequential calls.
 BATCH_SIZE = 100
 MAX_RETRIES = 4
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
 
 
 class TextEmbedder:

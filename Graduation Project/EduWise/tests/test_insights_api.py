@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from src.backend.services import student_insights_service as insights
+from app.services import student_insights_service as insights
 from src.main import app
 
 INSIGHTS = "/api/v1/insights"

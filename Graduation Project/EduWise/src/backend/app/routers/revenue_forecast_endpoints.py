@@ -23,7 +23,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.backend.services.revenue_forecast_service import InvalidForecastRequest, RevenueForecastService
+from ..services.revenue_forecast_service import InvalidForecastRequest, RevenueForecastService
 
 from .ml_common import ErrorBody, coded_route, model_unavailable, require_token
 
