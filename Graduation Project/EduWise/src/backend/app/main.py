@@ -1,11 +1,15 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
     auth, secretaries, teachers, students, study_groups, lesson_sessions,
-    attendance, fee_policies, payments, homework, exams, grades, dashboard, admin, automation, rag,dropout_endpoints, segmentation_endpoints, revenue_forecast_endpoints 
+    attendance, fee_policies, payments, homework, exams, grades, dashboard, admin, automation, rag,
+    dropout_endpoints, segmentation_endpoints, revenue_forecast_endpoints,
+    risk_endpoints, insights_endpoints, rag_endpoints,
 )
 
 app = FastAPI(
@@ -30,6 +34,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+    details = [{"loc": item["loc"], "type": item["type"]} for item in error.errors()]
+    return JSONResponse(status_code=422, content={"detail": details})
+
+
 app.include_router(auth.router)
 app.include_router(secretaries.router)
 app.include_router(teachers.router)
@@ -46,6 +56,9 @@ app.include_router(dashboard.router)
 app.include_router(admin.router)
 app.include_router(automation.router)
 app.include_router(rag.router)
+app.include_router(rag_endpoints.router)
+app.include_router(risk_endpoints.router)
+app.include_router(insights_endpoints.router)
 app.include_router(dropout_endpoints.router)
 app.include_router(segmentation_endpoints.router)
 app.include_router(revenue_forecast_endpoints.router)

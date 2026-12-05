@@ -13,7 +13,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ConfigDict
 
-from src.backend.api.v1.risk_endpoints import CodedValidationRoute, ErrorBody, require_risk_client
+from .risk_endpoints import CodedValidationRoute, ErrorBody, require_risk_client
 from src.machine_learning.preprocessing.dropout_risk_preprocessor import DropoutSnapshot, DayCount
 from src.machine_learning.preprocessing.student_segmentation_preprocessor import StudentSegmentSnapshot
 
@@ -62,7 +62,7 @@ def _run(name: str, inference: Callable[[], dict]) -> dict:
 @router.post("/dropout")
 def dropout(student: DropoutFeatures) -> dict:
     def infer() -> dict:
-        from src.backend.services.student_insights_service import predict_dropout
+        from ..services.student_insights_service import predict_dropout
         return predict_dropout(student.model_dump())
 
     return _run("dropout risk", infer)
@@ -71,7 +71,7 @@ def dropout(student: DropoutFeatures) -> dict:
 @router.post("/segment")
 def segment(student: SegmentFeatures) -> dict:
     def infer() -> dict:
-        from src.backend.services.student_insights_service import predict_segment
+        from ..services.student_insights_service import predict_segment
         return predict_segment(student.model_dump())
 
     return _run("student segmentation", infer)

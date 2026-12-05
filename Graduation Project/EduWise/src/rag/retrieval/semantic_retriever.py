@@ -3,10 +3,7 @@
 
 from src.rag.embeddings.embedder import TextEmbedder
 from src.rag.vector_store.base import BaseVectorStore
-<<<<<<< HEAD
-=======
 
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6
 
 class SemanticRetriever:
     def __init__(self, vector_store: BaseVectorStore, embedder: TextEmbedder) -> None:

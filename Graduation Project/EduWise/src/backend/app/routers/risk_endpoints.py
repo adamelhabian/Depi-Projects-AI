@@ -28,8 +28,8 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.backend.api.v1.automation_endpoints import _require_token, bearer, get_risk_service
-from src.backend.services.academic_risk_service import (
+from .automation import _require_token, bearer, get_risk_service
+from ..services.academic_risk_service import (
     FACTOR_DESCRIPTIONS,
     AcademicRiskService,
     InvalidStudentData,

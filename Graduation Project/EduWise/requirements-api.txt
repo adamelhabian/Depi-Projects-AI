@@ -11,6 +11,14 @@ python-dotenv==1.2.4
 requests==2.34.2
 httpx==0.28.1
 
+# Management API, database and authentication
+SQLAlchemy==2.1.9
+PyMySQL==1.2.4
+psycopg[binary]==3.3.9
+email-validator==2.4.0
+PyJWT==2.10.1
+pwdlib[argon2]==0.2.1
+
 # Academic risk model
 numpy==2.5.5
 pandas==3.1.1
