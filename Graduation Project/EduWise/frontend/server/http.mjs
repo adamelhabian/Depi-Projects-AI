@@ -3,9 +3,10 @@ import { DomainError, requireRule } from '../src/domain/workspace.js';
 import * as automationRoutes from './routes/automation.mjs';
 import * as ragRoutes from './routes/rag.mjs';
 import * as riskRoutes from './routes/risk.mjs';
+import * as mlRoutes from './routes/ml.mjs';
 
 // Each AI feature owns one route module; see server/routes/README.md.
-const extensions = [['/api/rag/', ragRoutes], ['/api/risk/', riskRoutes], ['/api/automation/', automationRoutes]];
+const extensions = [['/api/rag/', ragRoutes], ['/api/risk/ml-', mlRoutes], ['/api/risk/', riskRoutes], ['/api/automation/', automationRoutes]];
 const extensionFor = pathname => extensions.find(([prefix]) => pathname.startsWith(prefix))?.[1];
 
 const sessionDuration = 8 * 60 * 60 * 1000;
