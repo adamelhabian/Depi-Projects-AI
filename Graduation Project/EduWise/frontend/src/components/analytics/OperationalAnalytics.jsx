@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import MachineLearningPanel from './MachineLearningPanel';
 import { useWorkspace } from '../../data/WorkspaceProvider';
 import { calendarDate } from '../../domain/workspace';
 import { attendanceSummary, operationalReport } from '../../domain/reports';
@@ -76,6 +77,7 @@ export default function OperationalAnalytics() {
         )}
       />
 
+      {!isDemo && <MachineLearningPanel />}
       {/* Control bar: Preset pills & Group filter */}
       <div className="analytics-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
         <AnimatedSegmented

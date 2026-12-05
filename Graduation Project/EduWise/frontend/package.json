@@ -7,6 +7,7 @@
   },
   "type": "module",
   "scripts": {
+    "demo:ml": "node scripts/demo-ml.mjs",
     "accounts:setup": "node server/setup-accounts.mjs",
     "api": "node server/index.mjs",
     "dev": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1",
