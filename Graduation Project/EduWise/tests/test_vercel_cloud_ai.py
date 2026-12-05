@@ -19,7 +19,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from src.backend.services.rag_exam_service import RagLimits, UploadRejected
+from src.backend.app.services.rag_exam_service import RagLimits, UploadRejected
 from src.rag.gateway import GatewayEmbedder, GatewayError, GatewayLLM
 
 BLOB_URL = "https://store123.private.blob.vercel-storage.com/lesson.pdf"

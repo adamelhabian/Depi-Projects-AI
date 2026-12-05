@@ -12,38 +12,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, StrictBool, ValidationError
 
-from app.services.automation_service import (
+from ..services.automation_service import (
     Contract, Identifier, ShortText, TelegramID,
     N8nDispatchError, AutomationConflict,
-    claim_alert, finish_alert, finish_homework_feedback, get_alert, get_homework,
+    claim_alert, finish_alert, finish_homework_feedback, get_alert, get_homework, list_student_homework,
     reserve_alert, save_homework, dispatch_student_alert, format_parent_alert,
     HomeworkSource, HomeworkSubmission, format_telegram_feedback, validate_homework_payload,
     AcademicRiskService, InvalidStudentData, get_config, get_risk_service, homework_context,
 )
-<<<<<<< HEAD:Graduation Project/EduWise/src/backend/app/routers/automation.py
-=======
-from src.ai_automation.integrations.n8n_client import N8nDispatchError
-from src.ai_automation.storage import (
-    AutomationConflict,
-    claim_alert,
-    finish_alert,
-    finish_homework_feedback,
-    get_alert,
-    get_homework,
-    list_student_homework,
-    reserve_alert,
-    save_homework,
-)
-from src.ai_automation.workflows.alert_dispatcher import dispatch_student_alert, format_parent_alert
-from src.ai_automation.workflows.homework_grader import (
-    HomeworkSource,
-    HomeworkSubmission,
-    format_telegram_feedback,
-    validate_homework_payload,
-)
-from src.backend.services.academic_risk_service import AcademicRiskService, InvalidStudentData
-
->>>>>>> d306de8b715750a5e32a3a38f9f2ab086bf904f6:Graduation Project/EduWise/src/backend/api/v1/automation_endpoints.py
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["automation"])
 bearer = HTTPBearer(auto_error=False)

@@ -14,7 +14,7 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
-from src.backend.api.v1.automation_endpoints import _require_token, bearer
+from .automation import _require_token, bearer
 
 
 class Localized(BaseModel):

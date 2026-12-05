@@ -14,13 +14,13 @@ from src.ai_automation.automation_config import (
 from src.ai_automation.integrations.n8n_client import N8nDispatchError
 from src.ai_automation.storage import (
     AutomationConflict, claim_alert, finish_alert, finish_homework_feedback,
-    get_alert, get_homework, reserve_alert, save_homework,
+    get_alert, get_homework, list_student_homework, reserve_alert, save_homework,
 )
 from src.ai_automation.workflows.alert_dispatcher import dispatch_student_alert, format_parent_alert
 from src.ai_automation.workflows.homework_grader import (
     HomeworkSource, HomeworkSubmission, format_telegram_feedback, validate_homework_payload,
 )
-from app.services.academic_risk_service import AcademicRiskService, InvalidStudentData
+from .academic_risk_service import AcademicRiskService, InvalidStudentData
 
 logger = logging.getLogger(__name__)
 

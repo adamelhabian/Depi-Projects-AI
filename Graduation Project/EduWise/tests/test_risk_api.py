@@ -11,8 +11,8 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-from src.backend.api.v1 import automation_endpoints, risk_endpoints
-from src.backend.services.academic_risk_service import FACTOR_DESCRIPTIONS, AcademicRiskService
+from app.routers import automation as automation_endpoints, risk_endpoints
+from app.services.academic_risk_service import FACTOR_DESCRIPTIONS, AcademicRiskService
 from src.machine_learning.models.academic_risk_model import ModelUnavailableError
 from src.machine_learning.preprocessing.academic_risk_preprocessor import EVIDENCE
 from src.main import app

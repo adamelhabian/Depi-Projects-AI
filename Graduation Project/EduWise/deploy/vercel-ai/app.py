@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 import httpx
 from pydantic import BaseModel, Field
 
-from src.backend.services.rag_exam_service import (
+from src.backend.app.services.rag_exam_service import (
     DIFFICULTIES, QUESTION_TYPES, ExamRequest, RagLimits, UploadRejected, build_result,
 )
 
