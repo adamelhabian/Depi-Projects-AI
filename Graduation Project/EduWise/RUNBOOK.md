@@ -25,6 +25,7 @@ Data flow:
 | Variable | Used for |
 |---|---|
 | `EDUWISE_RISK_TOKEN` | `/api/v1/risk/*` and `/api/v1/insights/*` |
+| `EDUWISE_DROPOUT_TOKEN`, `EDUWISE_SEGMENTATION_TOKEN`, `EDUWISE_REVENUE_TOKEN` | Individual model API credentials, also needed by the Vercel server for the Machine learning panel |
 | `EDUWISE_RAG_TOKEN` | `/api/v1/rag/*` (PDF upload and exam jobs) |
 | `EDUWISE_AUTOMATION_OPERATOR_TOKEN` | Alert trigger, status and retry; homework reads |
 | `EDUWISE_AUTOMATION_CALLBACK_TOKEN` | Calls from n8n only: alert claim and audit callback, homework writes |
@@ -128,6 +129,8 @@ Execution history is turned off: success and error runs are not saved. To trace 
 5. Check that the URLs in the HTTP Request nodes still point to the Railway API.
 
 ## Demo checklist
+
+For a local ML discussion, run `npm run demo:ml` from `frontend/` after installing the project dependencies. Open the printed local URL and use the disposable account in the printed login file. Under **Insights & reports → Machine learning**, choose the four discussion samples or the signed-in account's workspace records. The local launcher uses the real FastAPI models and an isolated workspace. Revenue forecasting on workspace records requires 13 consecutive completed months of positive net receipts.
 
 - **Warm up first.** The first API calls after a quiet period take 3 to 8 seconds; after that they take about 0.3 seconds. A few minutes before the demo, open `/health`, then open one student profile on the site so the risk, dropout and segment calls run once.
 
