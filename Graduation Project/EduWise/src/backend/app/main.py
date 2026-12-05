@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
     auth, secretaries, teachers, students, study_groups, lesson_sessions,
-    attendance, fee_policies, payments, homework, exams, grades, dashboard, admin, automation, rag,
+    attendance, fee_policies, payments, homework, exams, grades, dashboard, admin, automation, rag,dropout_endpoints, segmentation_endpoints, revenue_forecast_endpoints 
 )
 
 app = FastAPI(
@@ -46,6 +46,9 @@ app.include_router(dashboard.router)
 app.include_router(admin.router)
 app.include_router(automation.router)
 app.include_router(rag.router)
+app.include_router(dropout_endpoints.router)
+app.include_router(segmentation_endpoints.router)
+app.include_router(revenue_forecast_endpoints.router)
 
 
 @app.get("/", tags=["Health"])
