@@ -13,6 +13,18 @@
     {
       "source": "/brand/",
       "destination": "/brand/index.html"
+    },
+    {
+      "source": "/api/auth/register",
+      "destination": "/api/session?__path=/api/auth/register"
+    },
+    {
+      "source": "/api/secretaries",
+      "destination": "/api/session?__path=/api/secretaries"
+    },
+    {
+      "source": "/api/secretaries/:secretaryId/:action",
+      "destination": "/api/session?__path=/api/secretaries/:secretaryId/:action"
     }
   ],
   "fluid": true,

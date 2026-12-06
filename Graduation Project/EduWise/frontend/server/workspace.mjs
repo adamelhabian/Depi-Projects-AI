@@ -27,14 +27,19 @@ export function workspaceUser(state, id) {
 }
 
 export function workspaceResponse(state, user) {
-  const { idempotency, legacy, ...data } = projectWorkspace(state, user.role, user.id);
+  const actorOverride = user?.authSource === 'backend' ? user : null;
+  const { idempotency, legacy, ...data } = projectWorkspace(state, user.role, user.id, actorOverride);
+  if (actorOverride && !data.users.some(entry => entry.id === user.id)) {
+    data.users = [...data.users, { id: user.id, centerId: state.center.id, role: user.role, name: user.name, groupIds: [] }];
+  }
   if (user.role === 'secretary') data.audit = data.audit.filter(entry => entry.actorId === user.id);
-  return { data, questionBankCount: can(user.role, 'studio') ? examBank.length : 0, notice: null, readOnly: false };
+  return { data, questionBankCount: can(user.role, 'studio', actorOverride) ? examBank.length : 0, notice: null, readOnly: false };
 }
 
 export function applyWorkspaceCommand(state, user, command, input, { idempotencyKey, expectedRevision, serverOnly = false }) {
+  const actorOverride = user?.authSource === 'backend' ? user : null;
   return commitWorkspaceCommand(state, command, input, {
-    actorId: user.id, role: user.role, idempotencyKey, expectedRevision, serverOnly,
+    actorId: user.id, actorOverride, role: user.role, idempotencyKey, expectedRevision, serverOnly,
     now, uuid: randomUUID, contentOperation: applyContent,
   });
 }

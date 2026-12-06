@@ -84,9 +84,9 @@ function computeRisk(att, hw, quiz, abs) {
 }
 
 function fallbackReason(code, t) {
-  if (code === 'AI_NOT_CONFIGURED') return t('The AI risk service is not configured on this server.', 'خدمة تقييم المخاطر بالذكاء الاصطناعي غير مُعدّة على هذا السيرفر.');
-  if (code === 'AI_TIMEOUT') return t('The AI risk service took too long to answer.', 'خدمة تقييم المخاطر تأخرت في الرد.');
-  return t('The AI risk service is unavailable right now.', 'خدمة تقييم المخاطر غير متاحة حالياً.');
+  if (code === 'AI_NOT_CONFIGURED') return t('Live standing analysis is not configured on this server.', 'التحليل التلقائي للمستوى غير مفعّل على هذا السيرفر.');
+  if (code === 'AI_TIMEOUT') return t('Live standing analysis took too long to respond.', 'تأخر استلام تحليل المستوى.');
+  return t('Live standing analysis is unavailable right now.', 'التحليل التلقائي للمستوى غير متاح حالياً.');
 }
 
 /** The formula estimate: the whole demo card, and the labelled fallback (`fallback = { code, onRetry, busy }`). */
@@ -152,8 +152,8 @@ function EstimateRiskCard({ student, summary, fallback }) {
     <section className="panel feature-card academic-risk-panel" style={panelStyle(statusColor)}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
         {estimate
-          ? <CardTitle title={t('Academic Risk · Formula Estimate', 'خطر التعثر الأكاديمي · تقدير بمعادلة')} subtitle={t('A rough estimate from a fixed formula, not the trained AI model.', 'تقدير تقريبي بمعادلة ثابتة، وليس نموذج الذكاء الاصطناعي المدرّب.')} />
-          : <CardTitle title={t('AI Academic Risk & Explainability (TreeSHAP)', 'الرصد الذكي للتعثر الأكاديمي وتفسير النتائج (TreeSHAP)')} subtitle={t('Real-time early warning model powered by XGBoost & TreeSHAP feature attributions.', 'نموذج تنبؤي مبكر مدعوم بخوارزمية XGBoost وتقنية TreeSHAP لتفسير أسباب تعثر الطالب.')} />}
+          ? <CardTitle title={t('Academic Standing · Quick Estimate', 'تقييم المستوى · تقدير مبدئي')} subtitle={t('Temporary estimate from current attendance while live analysis is unavailable.', 'تقدير سريع ومؤقت من نسب الحضور الحالية لحين عودة التحليل المباشر.')} />
+          : <CardTitle title={t('Academic Standing & Early Support', 'تقييم المستوى الأكاديمي والدعم المبكر')} subtitle={t('Highlights early support needs and key performance drivers from saved records.', 'يوضح مستوى استقرار الطالب وأبرز الأسباب المؤثرة في أدائه من السجلات المحفوظة.')} />}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 12px', borderRadius: '9999px', fontSize: '0.85rem', fontWeight: 600, backgroundColor: isAtRisk ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)', color: isAtRisk ? '#b91c1c' : '#047857' }}>
@@ -162,7 +162,7 @@ function EstimateRiskCard({ student, summary, fallback }) {
           </span>
           <Button variant="secondary" onClick={() => setShowSimulator(v => !v)} aria-expanded={showSimulator}>
             <SlidersHorizontal size={15} />
-            {t('What-If Simulator', 'محاكي تحسين المستوى')}
+            {t('Improvement Planner', 'مخطط تحسين المستوى')}
           </Button>
         </div>
       </div>
@@ -171,15 +171,15 @@ function EstimateRiskCard({ student, summary, fallback }) {
         <Info size={16} style={{ flexShrink: 0, marginTop: '3px' }} />
         <span style={{ flex: 1, minWidth: '14rem' }}>{fallbackReason(fallback.code, t)} {t('Homework, quizzes, midterm and participation are not recorded, so this estimate assumes typical values for them.', 'الواجبات والكويزات ونصف الفصل والمشاركة غير مسجلة، لذلك يفترض هذا التقدير قيماً معتادة لها.')}</span>
         <Button variant="ghost" onClick={fallback.onRetry} disabled={fallback.busy}>
-          {fallback.busy ? <Loader2 size={14} className="ux-spinner" /> : <RefreshCw size={14} />}{t('Try the AI model again', 'إعادة المحاولة مع نموذج الذكاء الاصطناعي')}
+          {fallback.busy ? <Loader2 size={14} className="ux-spinner" /> : <RefreshCw size={14} />}{t('Try live analysis again', 'إعادة المحاولة مع التحليل المباشر')}
         </Button>
       </div>}
 
-      <Gauge label={estimate ? t('Estimated risk', 'الخطر التقديري') : t('Risk Probability', 'احتمالية التعثر')} value={riskPercent} threshold={Math.round(threshold * 100)} color={statusColor} demo={!estimate} />
+      <Gauge label={estimate ? t('Estimated risk', 'الخطر التقديري') : t('Standing Index', 'مؤشر الاستقرار')} value={riskPercent} threshold={Math.round(threshold * 100)} color={statusColor} demo={!estimate} />
 
       <div style={{ marginTop: '1.25rem' }}>
         <h3 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {estimate ? t('Signals behind this estimate:', 'مؤشرات هذا التقدير:') : t('Key Decision Factors (TreeSHAP Insights):', 'أبرز العوامل المؤثرة على القرار (تفسير TreeSHAP):')}
+          {estimate ? t('Signals behind this estimate:', 'مؤشرات هذا التقدير:') : t('Main factors affecting standing:', 'أبرز العوامل المؤثرة في التقييم:')}
         </h3>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {riskFactors.map(f => <span key={f.id} style={chipStyle('rgba(239, 68, 68, 0.08)', '#dc2626', 'rgba(239, 68, 68, 0.2)')}><TrendingUp size={14} />{!estimate && <strong>{f.impact}</strong>} {lang === 'ar' ? f.nameAr : f.nameEn}</span>)}
@@ -267,15 +267,15 @@ function LiveRiskCard({ student, summary }) {
   const { evaluation, code, loading } = state;
   if (code && UNREACHABLE.has(code)) return <EstimateRiskCard student={student} summary={summary} fallback={{ code, onRetry: retry, busy: loading }} />;
 
-  const title = <CardTitle title={t('AI Academic Risk & Explainability (TreeSHAP)', 'الرصد الذكي للتعثر الأكاديمي وتفسير النتائج (TreeSHAP)')} subtitle={t('Evaluated by the trained XGBoost model from this student’s saved records; TreeSHAP explains each factor.', 'تقييم نموذج XGBoost المدرّب من سجلات الطالب المحفوظة، مع تفسير كل عامل بتقنية TreeSHAP.')} />;
+  const title = <CardTitle title={t('Academic Standing & Early Support', 'تقييم المستوى الأكاديمي والدعم المبكر')} subtitle={t('Calculated automatically from this student’s saved attendance, homework, and quiz records.', 'تحليل تلقائي لمستوى الطالب من سجلات الحضور والواجبات والاختبارات المحفوظة.')} />;
   if (!evaluation) {
     const message = loading ? null
-      : code === 'INSUFFICIENT_DATA' ? t('Not enough saved data yet. Record attendance for this student to get an AI risk evaluation.', 'لا توجد بيانات محفوظة كافية بعد. سجّل حضور الطالب للحصول على تقييم الذكاء الاصطناعي للمخاطر.')
-        : t('The risk evaluation could not be loaded.', 'تعذر تحميل تقييم المخاطر.') + errorDetail(code, errorText);
+      : code === 'INSUFFICIENT_DATA' ? t('Not enough saved data yet. Record attendance for this student to see standing insights.', 'لا توجد بيانات كافية بعد. سجّل حضور الطالب لعرض تحليل مستواه.')
+        : t('The standing evaluation could not be loaded.', 'تعذر تحميل تقييم المستوى.') + errorDetail(code, errorText);
     return <section className="panel feature-card academic-risk-panel" style={panelStyle('var(--border-subtle, #e2e8f0)')} aria-busy={loading}>
       {title}
       {loading
-        ? <p role="status" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '1rem 0 0', fontSize: '0.875rem' }}><Loader2 size={16} className="ux-spinner" />{t('Running the risk model…', 'جارٍ تشغيل نموذج المخاطر…')}</p>
+        ? <p role="status" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '1rem 0 0', fontSize: '0.875rem' }}><Loader2 size={16} className="ux-spinner" />{t('Reviewing student records…', 'جارٍ مراجعة سجلات الطالب…')}</p>
         : <div className={code === 'INSUFFICIENT_DATA' ? 'info-note' : 'form-error'} role={code === 'INSUFFICIENT_DATA' ? 'status' : 'alert'} style={{ marginTop: '1rem', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ flex: 1, minWidth: '14rem' }}>{message}</span>
           {code !== 'INSUFFICIENT_DATA' && <Button variant="ghost" onClick={retry}><RefreshCw size={14} />{t('Try again', 'إعادة المحاولة')}</Button>}
@@ -302,12 +302,12 @@ function LiveRiskCard({ student, summary }) {
           </span>
           <Button variant="secondary" onClick={() => setShowSimulator(v => !v)} aria-expanded={showSimulator}>
             <SlidersHorizontal size={15} />
-            {t('What-If Simulator', 'محاكي تحسين المستوى')}
+            {t('Improvement Planner', 'مخطط تحسين المستوى')}
           </Button>
         </div>
       </div>
 
-      <Gauge label={t('Risk Probability', 'احتمالية التعثر')} value={percent(evaluation.probability)} threshold={percent(evaluation.threshold)} color={level.color} />
+      <Gauge label={t('Standing Index', 'مؤشر الاستقرار')} value={percent(evaluation.probability)} threshold={percent(evaluation.threshold)} color={level.color} />
 
       <div className="info-note" style={{ marginTop: '1rem', display: 'grid', gap: '4px' }}>
         <span><strong>{t('Saved records used: ', 'السجلات المحفوظة المستخدمة: ')}</strong>{recorded.map(([key, value], i) => <span key={key}>{i > 0 && ' · '}{pick(INPUTS[key] ?? [key, key])} <bdi dir="ltr">{shown(key, value)}</bdi></span>)}</span>
@@ -322,7 +322,7 @@ function LiveRiskCard({ student, summary }) {
 
       <div style={{ marginTop: '1.25rem' }}>
         <h3 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem' }}>
-          {t('Key Decision Factors (TreeSHAP, saved records only):', 'أبرز العوامل المؤثرة على القرار (TreeSHAP، من السجلات المحفوظة فقط):')}
+          {t('Key contributing factors (saved records):', 'أبرز العوامل المؤثرة (من السجلات المحفوظة):')}
         </h3>
         {evaluation.riskFactors.length + evaluation.protectiveFactors.length === 0
           ? <p className="muted" style={{ margin: 0 }}>{t('No saved record moved the risk noticeably.', 'لا يوجد سجل محفوظ أثّر على الخطر بشكل ملحوظ.')}</p>
@@ -380,7 +380,7 @@ function WhatIf({ student, evaluation }) {
       {Object.keys(targets).length > 0 && <Button variant="ghost" onClick={() => setTargets({})}><RotateCcw size={14} />{t('Reset', 'إعادة الضبط')}</Button>}
     </div>
     <p style={{ margin: '0 0 1rem', fontSize: '0.825rem', color: 'var(--text-muted)' }}>
-      {t('Move a slider to ask the trained model how the risk would change. Inputs that are not recorded stay unknown until you set them.', 'حرّك أحد المؤشرات لتسأل النموذج المدرّب كيف سيتغير الخطر. المدخلات غير المسجلة تظل غير معروفة حتى تحددها.')}
+      {t('Move a slider to preview how improving attendance, homework, or quiz scores changes student stability.', 'حرّك أي مؤشر لمعاينة أثر تحسن الحضور أو الواجبات أو الكويزات على استقرار مستوى الطالب.')}
     </p>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
       {SLIDERS.map(slider => <LiveSlider key={slider.key} slider={slider} label={pick(slider.label)} recorded={slider.key in baseline}

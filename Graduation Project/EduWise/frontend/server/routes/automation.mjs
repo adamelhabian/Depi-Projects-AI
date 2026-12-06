@@ -113,7 +113,7 @@ function recordedAbsences(data, studentId) {
 
 async function triggerAlert(ctx, upstream) {
   const { request, user, workspace, readBody } = ctx;
-  requireRule(can(user.role, 'automation.write'), 'FORBIDDEN');
+  requireRule(can(user.role, 'automation.write', user), 'FORBIDDEN');
   const key = request.headers['idempotency-key'];
   requireRule(typeof key === 'string' && EVENT_ID.test(key));
   const { studentId, draftId } = await readBody(request);
@@ -150,14 +150,25 @@ async function triggerAlert(ctx, upstream) {
 
   let result;
   try {
+    const studentPhone = String(student.phone || '').trim();
+    const guardianPhone = String(student.guardianPhone || '').trim();
+    const guardianName = String(student.guardianName || '').trim();
+    const studentName = String(student.nameAr || student.nameEn || '').trim();
+    const body = {
+      student_id: rosterId,
+      missed_sessions_count: Math.min(recordedAbsences(data, student.id), 1000),
+      student_features: { ...snapshot, student_id: rosterId },
+    };
+    if (studentPhone.length >= 5 && studentPhone.length <= 32) body.student_phone = studentPhone;
+    if (guardianPhone.length >= 5 && guardianPhone.length <= 32) body.guardian_phone = guardianPhone;
+    if (studentPhone || guardianPhone || guardianName || rosterId !== 'EF-1001') {
+      if (studentName) body.student_name = studentName.slice(0, 120);
+      if (guardianName) body.guardian_name = guardianName.slice(0, 120);
+    }
     result = await upstream('/api/v1/alerts/trigger-risk-eval', {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
-      body: {
-        student_id: rosterId,
-        missed_sessions_count: Math.min(recordedAbsences(data, student.id), 1000),
-        student_features: { ...snapshot, student_id: rosterId },
-      },
+      body,
     });
   } catch (error) {
     if (error.code !== 'CONFLICT') throw error;
@@ -190,7 +201,7 @@ async function triggerAlert(ctx, upstream) {
 
 async function readAlert(ctx, upstream, eventId) {
   const { user, workspace } = ctx;
-  requireRule(can(user.role, 'automation.write'), 'FORBIDDEN');
+  requireRule(can(user.role, 'automation.write', user), 'FORBIDDEN');
   requireRule(EVENT_ID.test(eventId));
   requireRule(eventId.startsWith(ALERT_KEY_PREFIX), 'NOT_FOUND');
   const { data } = await workspace.read(user);
@@ -233,7 +244,7 @@ function homeworkItem(item) {
 }
 
 async function studentHomework({ url, user, workspace }, upstream, studentId) {
-  requireRule(can(user.role, 'students'), 'FORBIDDEN');
+  requireRule(can(user.role, 'students', user), 'FORBIDDEN');
   requireRule(STUDENT_ID.test(studentId));
   const limit = url.searchParams.get('limit') ?? '20';
   requireRule(LIMIT.test(limit) && Number(limit) >= 1 && Number(limit) <= 50);

@@ -5,7 +5,7 @@ import { applyContent, buildQuestions, examVariant } from '../src/domain/content
 import { applyWorkspaceCommand } from '../server/workspace.mjs';
 import { createDemoService } from '../src/data/service.js';
 import { migrateLegacy, openPersistence, STORAGE_KEY } from '../src/data/persistence.js';
-import { csvCell, examExportModel } from '../src/exports.js';
+import { buildExamPrintHtml, csvCell, examExportModel } from '../src/exports.js';
 const now = '2026-10-21T12:00:00.000Z'; let id = 0;
 const ctx = (role = 'admin') => ({ role, now, id: `test-${++id}` });
 const state = () => createWorkspace(now);
@@ -62,3 +62,26 @@ test('v1 keys migrate through persistence and keep their provenance notice after
 test('storage quota failure does not commit a transaction; aborted reads and unknown roles reject', async () => { const m = storage(), service = createDemoService({ storage: m, now: () => now, uuid: () => `quota-${++id}` }); const before = m.getItem(STORAGE_KEY); const originalSet = m.setItem; m.setItem = () => { throw new Error('quota'); }; await assert.rejects(service.execute('student.archive', { studentId: 'student-1', reason: 'test' }, { role: 'admin', expectedRevision: 0, idempotencyKey: 'quota' }), { code: 'STORAGE' }); assert.equal(m.getItem(STORAGE_KEY), before); m.setItem = originalSet; const controller = new AbortController(); const request = service.read('admin', { signal: controller.signal }); controller.abort(); await assert.rejects(request, { name: 'AbortError' }); await assert.rejects(service.read('unknown'), { code: 'FORBIDDEN' }); });
 test('malformed nested drafts and financial over-allocation are not accepted', () => { let s = state(); s.drafts.push({ id: 'broken', kind: 'exam', createdAt: now, createdBy: 'user-admin', status: 'draft', title: ['A', 'أ'], questions: [{}] }); throwsCode(() => validateWorkspace(s), 'CORRUPT'); s = state(); s.allocations[0].amountMinor += 1; throwsCode(() => validateWorkspace(s), 'CORRUPT'); throwsCode(() => applyOperation(state(), 'payment.record', { studentId: 'student-1', chargeId: 'charge-student-1', amount: '900.01', reference: 'OVER', method: 'cash' }, ctx()), 'PAYMENT_LIMIT'); });
 test('exam editing invalidates review and never trusts caller citation changes', () => { let s = applyContent(state(), 'content.generate', config, ctx()); const d = s.drafts[0]; s = applyContent(s, 'content.exam.review', { draftId: d.id }, ctx()); const edited = structuredClone(d.questions); edited[0].text[0] = 'Edited question'; edited[0].citation = { materialId: 'invented', page: 12 }; s = applyContent(s, 'content.exam.edit', { draftId: d.id, questions: edited }, ctx()); assert.equal(s.drafts[0].status, 'draft'); assert.equal(s.drafts[0].questions[0].citation.materialId, 'm1'); assert.equal(s.drafts[0].questions[0].citation.page, null); throwsCode(() => examExportModel(s.drafts[0]), 'REVIEW_REQUIRED'); });
+
+test('branded exam print HTML includes EduFlow logo, theme tokens, student box, and escapes center name without leaking answers', () => {
+  let s = applyContent(state(), 'content.generate', config, ctx());
+  const d = s.drafts[0];
+  s = applyContent(s, 'content.exam.review', { draftId: d.id }, ctx());
+  const reviewed = s.drafts[0];
+  const studentModel = examExportModel(reviewed, { lang: 'en', variant: 'A', audience: 'student' });
+  const studentHtml = buildExamPrintHtml(studentModel, { centerName: 'Nile <Center>' });
+  assert.match(studentHtml, /viewBox="7 13 79 70"/);
+  assert.match(studentHtml, /Nile &lt;Center&gt;/);
+  assert.match(studentHtml, /--ef-primary:\s*#315DA8/);
+  assert.match(studentHtml, /class="student-box"/);
+  assert.match(studentHtml, /id="print"/);
+  assert.equal(studentHtml.includes('class="key-box"'), false);
+  for (const q of reviewed.questions) assert.equal(studentHtml.includes(q.explanation[0]), false);
+
+  const keyModel = examExportModel(reviewed, { lang: 'ar', variant: 'B', audience: 'key' });
+  const keyHtml = buildExamPrintHtml(keyModel, { centerName: 'مركز النيل' });
+  assert.match(keyHtml, /dir="rtl"/);
+  assert.match(keyHtml, /class="key-box"/);
+  assert.match(keyHtml, /مركز النيل/);
+  assert.equal(keyHtml.includes('class="student-box"'), false);
+});

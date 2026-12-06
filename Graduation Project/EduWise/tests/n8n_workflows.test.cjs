@@ -25,7 +25,7 @@ test('prototype graphs use native providers and a single Telegram trigger', () =
     assert.ok(workflow.nodes.some(node => node.type.endsWith('.googleGemini')));
     for (const node of workflow.nodes.filter(node => node.type.endsWith('.httpRequest'))) {
       assert.equal(workflow, homework, 'only the homework graph calls the EduWise API');
-      assert.match(node.parameters.url, /^https:\/\/eduwise-api-production\.up\.railway\.app\/api\/v1\/homework\/(submissions|feedback-callback)$/);
+      assert.match(node.parameters.url, /^https:\/\/eduwise-api-production\.up\.railway\.app\/api\/v1\/(homework\/(submissions|feedback-callback)|telegram\/link)$/);
       assert.equal(node.credentials.httpBearerAuth.name, 'EduWise Automation Callback');
     }
     for (const [name, connection] of Object.entries(workflow.connections)) {
@@ -426,7 +426,7 @@ test('Gemini Center Assistant system prompt and graph topology verification', ()
   // Graph topology verification
   const inquiryIf = homework.connections['Inquiry Message?'];
   assert.equal(inquiryIf.main[0][0].node, 'Gemini Center Assistant');
-  assert.equal(inquiryIf.main[1][0].node, 'Send Student Telegram Feedback');
+  assert.equal(inquiryIf.main[1][0].node, 'Link Telegram Contact?');
 
   const assistantConn = homework.connections['Gemini Center Assistant'];
   assert.equal(assistantConn.main[0][0].node, 'Format Center Inquiry Response');
@@ -812,4 +812,36 @@ test('graded #HW-01 sheets are saved to the EduWise API after the student gets t
   assert.deepEqual(JSON.parse(body(node('Save Graded Homework').parameters.jsonBody)), payload);
   assert.deepEqual(JSON.parse(body(node('Confirm Homework Feedback').parameters.jsonBody)),
     {telegram_user_id: '884290887', message_id: 77, assignment_code: 'HW-01', status: 'telegram_accepted'});
+});
+
+test('Telegram bot routes shared contacts, /start codes, and /link commands to EduWise telegram link endpoint', async () => {
+  const sender = { chat: { type: 'private', id: 556677 }, from: { id: 556677, username: 'seif_parent', first_name: 'Seif' } };
+  const route = event => run(homework, 'Route Private Telegram Message', { message: { ...sender, ...event } });
+
+  const [contact] = await route({ contact: { phone_number: '+201012345678', user_id: 556677 } });
+  assert.equal(contact.json.route, 'link');
+  assert.equal(contact.json.chat_id, '556677');
+  assert.equal(contact.json.phone_number, '+201012345678');
+
+  const [deepLink] = await route({ text: '/start EF-9090' });
+  assert.equal(deepLink.json.route, 'link');
+  assert.equal(deepLink.json.student_code, 'EF-9090');
+
+  const [linkPhone] = await route({ text: '/link 01099887766' });
+  assert.equal(linkPhone.json.route, 'link');
+  assert.equal(linkPhone.json.phone_number, '01099887766');
+
+  const [linkCode] = await route({ text: '/link EF-1005' });
+  assert.equal(linkCode.json.route, 'link');
+  assert.equal(linkCode.json.student_code, 'EF-1005');
+
+  const [welcome] = await route({ text: '/start' });
+  assert.equal(welcome.json.route, 'reply');
+  assert.equal(welcome.json.reply_mode, 'contact');
+
+  const linkNode = homework.nodes.find(n => n.name === 'Link Student Telegram');
+  assert.equal(linkNode.onError, 'continueErrorOutput');
+  assert.equal(homework.connections['Link Telegram Contact?'].main[0][0].node, 'Link Student Telegram');
+  assert.equal(homework.connections['Link Telegram Contact?'].main[1][0].node, 'Request Phone Button?');
+  assert.equal(homework.connections['Request Phone Button?'].main[0][0].node, 'Send Contact Share Menu');
 });

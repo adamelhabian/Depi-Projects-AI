@@ -10,13 +10,14 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import Field, StrictBool, ValidationError
+from pydantic import Field, StrictBool, StringConstraints, ValidationError
 
 from ..services.automation_service import (
     Contract, Identifier, ShortText, TelegramID,
     N8nDispatchError, AutomationConflict,
     claim_alert, finish_alert, finish_homework_feedback, get_alert, get_homework, list_student_homework,
-    reserve_alert, save_homework, dispatch_student_alert, format_parent_alert,
+    normalize_phone, reserve_alert, resolve_telegram_chat_id, save_homework, upsert_telegram_link,
+    dispatch_student_alert, format_parent_alert,
     HomeworkSource, HomeworkSubmission, format_telegram_feedback, validate_homework_payload,
     AcademicRiskService, InvalidStudentData, get_config, get_risk_service, homework_context,
 )
@@ -59,15 +60,28 @@ class DirectRiskResult(Contract):
     explanation: RiskExplanation | None = None
 
 
+PhoneText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=32)]
+
+
 class TriggerRiskEvalRequest(Contract):
     student_id: Identifier
     telegram_chat_id: TelegramID | None = None
     student_name: ShortText | None = None
     guardian_name: ShortText | None = None
+    student_phone: PhoneText | None = None
+    guardian_phone: PhoneText | None = None
     missed_sessions_count: int = Field(default=0, ge=0, le=1000, strict=True)
     weak_topics: list[ShortText] = Field(default_factory=list, max_length=8)
     student_features: dict | None = None
     direct_risk_result: DirectRiskResult | None = None
+
+
+class TelegramLinkRequest(Contract):
+    telegram_chat_id: TelegramID
+    phone_number: PhoneText | None = None
+    student_code: Identifier | None = None
+    telegram_username: ShortText | None = None
+    display_name: ShortText | None = None
 
 
 class AlertClaimRequest(Contract):
@@ -144,12 +158,29 @@ def trigger_student_risk_eval(
     if not should_alert:
         return result
 
-    student = get_config().students.get(request.student_id)
-    if not student or not student.guardian_chat_id:
+    config_student = get_config().students.get(request.student_id)
+    guardian_chat_id = (
+        resolve_telegram_chat_id(
+            guardian_phone=request.guardian_phone,
+            student_phone=request.student_phone,
+        )
+        or (config_student.guardian_chat_id if config_student else None)
+        or resolve_telegram_chat_id(student_code=request.student_id)
+    )
+    if not guardian_chat_id:
         result["dispatch_result"] = {"status": "no_guardian_link"}
         return result
-    if request.telegram_chat_id is not None and request.telegram_chat_id != student.guardian_chat_id:
+    if request.telegram_chat_id is not None and request.telegram_chat_id != guardian_chat_id:
         raise HTTPException(422, "Chat ID does not match the verified guardian link")
+
+    student_data = (
+        config_student.model_dump(mode="json")
+        if config_student
+        else {
+            "student_name": request.student_name or request.student_id,
+            "guardian_name": request.guardian_name or "ولي الأمر",
+        }
+    )
 
     event_id = idempotency_key or f"evt-{uuid4().hex}"
     canonical = request.model_dump_json(exclude_unset=True)
@@ -157,12 +188,14 @@ def trigger_student_risk_eval(
     payload = {
         "event_id": event_id,
         "student_id": request.student_id,
-        "telegram_chat_id": student.guardian_chat_id,
+        "telegram_chat_id": guardian_chat_id,
         "support_topic": (
             "both" if risk["is_at_risk"] and missed_sessions >= 3
             else "academic" if risk["is_at_risk"] else "attendance"
         ),
-        "message": format_parent_alert(student.model_dump(mode="json"), risk, missed_sessions, request.weak_topics),
+        "message": format_parent_alert(student_data, risk, missed_sessions, request.weak_topics),
+        **({"_guardian_phone": request.guardian_phone} if request.guardian_phone else {}),
+        **({"_student_phone": request.student_phone} if request.student_phone else {}),
     }
     try:
         delivery_status = reserve_alert(event_id, fingerprint, request.student_id, payload)
@@ -200,9 +233,49 @@ def claim_parent_alert(request: AlertClaimRequest) -> dict:
     event = get_alert(request.event_id)
     if not event:
         raise HTTPException(404, "Alert event not found")
-    student = get_config().students.get(event["student_id"])
-    payload = claim_alert(request.event_id, student.guardian_chat_id if student else None)
+    stored_payload = json.loads(event["payload"])
+    config_student = get_config().students.get(event["student_id"])
+    live_chat_id = (
+        resolve_telegram_chat_id(
+            guardian_phone=stored_payload.get("_guardian_phone"),
+            student_phone=stored_payload.get("_student_phone"),
+        )
+        or (config_student.guardian_chat_id if config_student else None)
+        or resolve_telegram_chat_id(student_code=event["student_id"])
+    )
+    payload = claim_alert(request.event_id, live_chat_id)
     return {"send": bool(payload), **(payload or {})}
+
+
+@router.post("/telegram/link", dependencies=[Depends(require_workflow)])
+def link_telegram_contact(request: TelegramLinkRequest) -> dict:
+    """Bind a Telegram chat ID to a normalized phone number and/or student code."""
+    if not request.phone_number and not request.student_code:
+        raise HTTPException(422, "Provide a phone number or student code")
+    try:
+        link = upsert_telegram_link(
+            request.telegram_chat_id,
+            phone_number=request.phone_number,
+            student_code=request.student_code,
+            telegram_username=request.telegram_username,
+            display_name=request.display_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+    parts = []
+    if link["phone_normalized"]:
+        parts.append(f"✅ تم ربط رقم الهاتف (<code>+{link['phone_normalized']}</code>) بنجاح.")
+    if link["student_code"]:
+        parts.append(f"✅ تم ربط حسابك بكود الطالب <b>{link['student_code']}</b> بنجاح.")
+    parts.append("ستصلك تنبيهات الغياب والمخاطر الأكاديمية المرتبطة بهذا الحساب تلقائياً على تيليجرام.")
+    return {
+        "linked": True,
+        "chat_id": request.telegram_chat_id,
+        "phone_normalized": link["phone_normalized"],
+        "student_code": link["student_code"],
+        "text": "\n".join(parts),
+    }
 
 
 @router.post("/alerts/audit-callback", dependencies=[Depends(require_workflow)])

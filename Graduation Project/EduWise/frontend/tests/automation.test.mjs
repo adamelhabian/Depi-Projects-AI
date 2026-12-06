@@ -388,3 +388,21 @@ test('automation errors describe unknown send results without claiming delivery 
   assert.equal(automationErrorText({ code: 'QUEUE_FULL' }, 'ar', { sending: true }), 'خدمة الأتمتة مشغولة. جرّب بعد دقيقة.');
   for (const error of [{ code: 'FORBIDDEN' }, null, undefined]) assert.equal(automationErrorText(error, 'en', { sending: true }), null);
 });
+
+test('trigger forwards saved student and guardian phones and names for dynamic Telegram resolution', async () => {
+  const { state } = workspaceState();
+  const student = state.students.find(s => s.id === 'student-1');
+  student.code = 'EF-9090';
+  student.nameAr = 'سيف خالد';
+  student.phone = '01012345678';
+  student.guardianName = 'خالد محمود';
+  student.guardianPhone = '01099887766';
+  const ai = fakeAi({ student_id: 'EF-9090', should_alert: false, is_at_risk: false, risk_result: { risk_probability: 0.2 }, missed_sessions_count: 9, dispatch_result: null });
+  await trigger(routes(ai), state);
+  const evalCall = ai.calls.find(c => c.path === '/api/v1/alerts/trigger-risk-eval');
+  assert.equal(evalCall.body.student_id, 'EF-9090');
+  assert.equal(evalCall.body.student_phone, '01012345678');
+  assert.equal(evalCall.body.guardian_phone, '01099887766');
+  assert.equal(evalCall.body.student_name, 'سيف خالد');
+  assert.equal(evalCall.body.guardian_name, 'خالد محمود');
+});

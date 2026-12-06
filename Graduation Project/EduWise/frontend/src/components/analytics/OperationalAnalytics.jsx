@@ -10,7 +10,8 @@ import {
   SyllabusCoverageCards, AiInsightsPanel
 } from './AnalyticsCharts';
 import {
-  TrendingUp, UsersRound, Wallet, BookOpen, BarChart3, ArrowUpRight
+  TrendingUp, UsersRound, Wallet, BookOpen, BarChart3, ArrowUpRight,
+  AlertCircle, FileCheck2, ClipboardCheck
 } from 'lucide-react';
 
 export function OverviewEvidence() {
@@ -33,7 +34,6 @@ export default function OperationalAnalytics() {
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
 
-  // Quick period presets
   const handlePeriodChange = (preset) => {
     setPeriodPreset(preset);
     const now = new Date();
@@ -64,64 +64,89 @@ export default function OperationalAnalytics() {
   const isValid = !dateError;
   const report = isValid ? operationalReport(data, { from, to, groupId: selectedGroup }) : null;
   const link = student => `#students?studentId=${encodeURIComponent(student.id)}&status=all`;
-  const absences = report ? report.students.map(student => ({ student, ...attendanceSummary(report.records.filter(r => r.studentId === student.id)) })).filter(s => s.absent > 0) : [];
+  const absences = report
+    ? report.students
+        .map(student => ({ student, ...attendanceSummary(report.records.filter(r => r.studentId === student.id)) }))
+        .filter(s => s.absent > 0)
+    : [];
   const totalStudentsCount = data.students.filter(s => s.status === 'active').length;
+
+  const groupMetrics = report
+    ? data.groups
+        .filter(g => !selectedGroup || g.id === selectedGroup)
+        .map(g => {
+          const gSessions = report.sessions.filter(s => s.groupId === g.id);
+          const gSessionIds = new Set(gSessions.map(s => s.id));
+          const gRecords = report.records.filter(r => gSessionIds.has(r.sessionId));
+          const stats = attendanceSummary(gRecords);
+          const enrolled = data.enrollments.filter(e => e.groupId === g.id && e.status === 'active').length;
+          return {
+            id: g.id,
+            name: pick(g.name),
+            sessionsCount: gSessions.length,
+            enrolled,
+            ...stats,
+          };
+        })
+    : [];
+
+  const reviewedExams = (data.drafts || []).filter(d => d.kind === 'exam' && d.status === 'reviewed').length;
+  const reviewedAlerts = (data.drafts || []).filter(d => d.kind === 'alert' && d.approvedAt).length;
+  const registerPct = report?.expected ? Math.round((report.recorded / report.expected) * 100) : 0;
 
   return (
     <>
       <Heading
         title={t('Insights & Executive Analytics', 'التحليلات والتقارير')}
-        description={t(
+        description={can('payments') ? t(
           'Calculated from saved registers and receipts in the selected period.',
           'محسوبة من كشوف الحضور والإيصالات المحفوظة خلال الفترة المحددة.'
-        )}
+        ) : t('Based on saved registers for the selected period.', 'تستند المؤشرات إلى كشوف الحضور المحفوظة للفترة المحددة.')}
       />
 
-      {!isDemo && <MachineLearningPanel />}
-      {/* Control bar: Preset pills & Group filter */}
-      <div className="analytics-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
-        <AnimatedSegmented
-          layoutId="analytics-period-pill"
-          ariaLabel={t('Select time period', 'اختر الفترة الزمنية')}
-          selected={periodPreset}
-          onChange={handlePeriodChange}
-          items={[
-            ['week', t('This week', 'هذا الأسبوع')],
-            ['month', t('This month', 'هذا الشهر')],
-            ['term', t('Full term', 'الفصل الدراسي')],
-            ['custom', t('Custom range', 'تاريخ مخصص')],
-          ]}
-        />
+      {/* Unified Period & Date Filter Bar */}
+      <section className="analytics-controls-card" aria-label={t('Report filters', 'عوامل تصفية التقرير')}>
+        <div className="analytics-controls-top">
+          <div className="toolbar-segment-wrap">
+            <AnimatedSegmented
+              layoutId="analytics-period-pill"
+              ariaLabel={t('Select time period', 'اختر الفترة الزمنية')}
+              selected={periodPreset}
+              onChange={handlePeriodChange}
+              items={[
+                ['week', t('This week', 'هذا الأسبوع')],
+                ['month', t('This month', 'هذا الشهر')],
+                ['term', t('Full term', 'الفصل الدراسي')],
+                ['custom', t('Custom range', 'تاريخ مخصص')],
+              ]}
+            />
+          </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <Field label={t('Group', 'المجموعة')}>
-            <select value={selectedGroup} onChange={e => setSelectedGroup(e.target.value)} style={{ minWidth: '150px' }}>
-              <option value="">{t('All groups', 'كل المجموعات')}</option>
-              {data.groups.map(g => (
-                <option key={g.id} value={g.id}>{pick(g.name)}</option>
-              ))}
-            </select>
-          </Field>
+          <div className="analytics-date-group-row">
+            <Field label={t('Group', 'المجموعة')}>
+              <select value={selectedGroup} onChange={e => setSelectedGroup(e.target.value)}>
+                <option value="">{t('All groups', 'كل المجموعات')}</option>
+                {data.groups.map(g => (
+                  <option key={g.id} value={g.id}>{pick(g.name)}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('From · Cairo date', 'من · تاريخ القاهرة')}>
+              <input type="date" value={from} onChange={e => handleFromChange(e.target.value)} />
+            </Field>
+            <Field label={t('To · Cairo date', 'إلى · تاريخ القاهرة')}>
+              <input type="date" value={to} onChange={e => handleToChange(e.target.value)} />
+            </Field>
+          </div>
         </div>
-      </div>
 
-      {/* Filter panel with date inputs */}
-      <section className="panel" style={{ marginBottom: '20px' }}>
-        <div className="filter-bar">
-          <Field label={t('From · Cairo date', 'من · تاريخ القاهرة')}>
-            <input type="date" value={from} onChange={e => handleFromChange(e.target.value)} />
-          </Field>
-          <Field label={t('To · Cairo date', 'إلى · تاريخ القاهرة')}>
-            <input type="date" value={to} onChange={e => handleToChange(e.target.value)} />
-          </Field>
-        </div>
         {dateError ? (
-          <p role="alert" className="form-error" style={{ margin: '14px 0 4px', fontWeight: 500 }}>
-            {dateError}
-          </p>
+          <p role="alert" className="form-error">{dateError}</p>
         ) : (
-          <p className="info-note">
-            {from && to ? `${date(from)} — ${date(to)}` : ''} · {t('Attendance = present + late ÷ recorded excluding excused. Missing records are never absence.', 'نسبة الحضور = حاضر + متأخر ÷ المسجل باستثناء بعذر. غير المسجل ليس غيابًا.')}
+          <p className="analytics-formula-note">
+            <span>{from && to ? `${date(from)} — ${date(to)}` : ''}</span>
+            <span> · </span>
+            <span>{t('Attendance = (present + late) ÷ recorded excluding excused. Missing records are never absence.', 'نسبة الحضور = (حاضر + متأخر) ÷ عدد السجلات باستثناء الغياب بعذر. غير المسجل ليس غيابًا.')}</span>
           </p>
         )}
       </section>
@@ -133,7 +158,7 @@ export default function OperationalAnalytics() {
         </section>
       ) : (
         <>
-          {/* Top Executive KPI Cards with Animated Counters & Badges */}
+          {/* Top Executive KPI Cards */}
           <div className="stats-grid report-stats analytics-kpi-grid">
             <InteractiveItem className="stat-card analytics-kpi-card">
               <div className="kpi-top">
@@ -205,7 +230,7 @@ export default function OperationalAnalytics() {
                 <span className="kpi-badge neutral">{report.missing} {t('missing', 'غير مسجل')}</span>
               </div>
               <div className="kpi-progress-bar">
-                <div className="kpi-progress-fill" style={{ width: report.expected ? `${Math.round((report.recorded / report.expected) * 100)}%` : '0%' }} />
+                <div className="kpi-progress-fill" style={{ width: `${registerPct}%` }} />
               </div>
               <span className="kpi-subtext">
                 {report.recorded} / {report.expected} {t('attendance records', 'سجل حضور')}
@@ -213,19 +238,94 @@ export default function OperationalAnalytics() {
             </InteractiveItem>
           </div>
 
-          {isDemo && <>
-            <div className="analytics-charts-grid">
-              <AttendanceTrendChart period={periodPreset} customSessions={report.sessions} />
-              <GroupComparisonBars />
-            </div>
-            <div className="analytics-charts-grid">
-              <StudentRetentionGauge />
-              <SyllabusCoverageCards />
-            </div>
-            <AiInsightsPanel />
-          </>}
+          {/* Machine Learning Suite (Clearly structured & visually interactive) */}
+          {!isDemo && <MachineLearningPanel />}
 
-          {/* Session Evidence Table */}
+          {/* Workspace Visual Charts */}
+          {isDemo ? (
+            <>
+              <div className="analytics-charts-grid">
+                <AttendanceTrendChart period={periodPreset} customSessions={report.sessions} />
+                <GroupComparisonBars />
+              </div>
+              <div className="analytics-charts-grid">
+                <StudentRetentionGauge />
+                <SyllabusCoverageCards />
+              </div>
+              <AiInsightsPanel />
+            </>
+          ) : (
+            <div className="analytics-charts-grid">
+              {/* Real Group Attendance Breakdown from Saved Registers */}
+              <div className="chart-card">
+                <div className="chart-header">
+                  <div>
+                    <h3>{t('Group Attendance Breakdown', 'أداء الحضور حسب المجموعة')}</h3>
+                    <p>{t('Live attendance percentage computed from saved session registers in this period', 'نسب الحضور الفعلية المحسوبة من سجلات الحصص في هذه الفترة')}</p>
+                  </div>
+                </div>
+                {groupMetrics.length ? (
+                  <div className="group-bars-list">
+                    {groupMetrics.map(g => (
+                      <div key={g.id} className="group-bar-item">
+                        <div className="group-bar-header">
+                          <div className="group-bar-title-wrap">
+                            <strong>{g.name}</strong>
+                            <span className="group-count-tag">{g.enrolled} {t('students', 'طلاب')} · {g.sessionsCount} {t('sessions', 'حصص')}</span>
+                          </div>
+                          <div className="group-bar-badges">
+                            <span className="bar-badge attendance-badge">
+                              {g.rate === null ? t('No logs', 'لا توجد سجلات') : `${g.rate}% (${g.present}/${g.denominator})`}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="metric-bar-track">
+                          <div className="metric-bar-fill attendance-fill" style={{ width: `${g.rate ?? 0}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="info-note">{t('No groups match the current filter.', 'لا توجد مجموعات مطابقة للتصفية الحالية.')}</p>
+                )}
+              </div>
+
+              {/* Real Workspace Operational Pulse */}
+              <div className="chart-card">
+                <div className="chart-header">
+                  <div>
+                    <h3>{t('Operational Readiness & Follow-up', 'جاهزية المتابعة والعمليات')}</h3>
+                    <p>{t('Real-time center activity derived from attendance, exams, and guardian alerts', 'ملخص مباشر لنشاط المركز من كشوف الحضور والاختبارات والتنبيهات')}</p>
+                  </div>
+                </div>
+                <div className="ws-pulse-list">
+                  <div className="ws-pulse-item">
+                    <span className="ws-pulse-icon is-blue"><ClipboardCheck size={17} /></span>
+                    <div>
+                      <strong>{registerPct}% {t('register coverage', 'اكتمال تسجيل الحضور')}</strong>
+                      <small>{report.recorded} {t('recorded out of', 'مسجّل من أصل')} {report.expected}</small>
+                    </div>
+                  </div>
+                  <div className="ws-pulse-item">
+                    <span className="ws-pulse-icon is-amber"><AlertCircle size={17} /></span>
+                    <div>
+                      <strong>{absences.length} {t('students with recorded absences', 'طلاب لديهم غياب مسجّل')}</strong>
+                      <small><a className="text-link" href="#automations">{t('Review in Automations', 'المتابعة في الأتمتة')}</a></small>
+                    </div>
+                  </div>
+                  <div className="ws-pulse-item">
+                    <span className="ws-pulse-icon is-green"><FileCheck2 size={17} /></span>
+                    <div>
+                      <strong>{reviewedExams} {t('reviewed exams', 'اختبارات مراجعة')} · {reviewedAlerts} {t('approved alerts', 'تنبيهات معتمدة')}</strong>
+                      <small><a className="text-link" href="#studio">{t('Open AI Studio', 'فتح استوديو الاختبارات')}</a></small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Session Evidence & Absence Follow-up */}
           <section className="panel ledger-panel">
             <h2>{t('Session evidence', 'سجلات الحصص')}</h2>
             {report.sessions.length ? (
@@ -264,10 +364,9 @@ export default function OperationalAnalytics() {
             )}
           </section>
 
-          {/* Recorded Absence Follow-up Table */}
           <section className="panel feature-card">
             <h2>{t('Recorded absence follow-up', 'متابعة الغياب المسجّل')}</h2>
-            <p className="info-note">{t('An operational list, not a prediction of student risk or learning level.', 'قائمة متابعة من سجلات الغياب، وليست توقعًا لخطر التسرب أو مستوى الطالب.')}</p>
+            <p className="info-note">{t('Operational list from saved attendance logs. Use Automations to send Telegram guardian notifications.', 'قائمة متابعة من سجلات الغياب المحفوظة. استخدم الأتمتة لإرسال تنبيهات تليجرام لولي الأمر.')}</p>
             {absences.length ? (
               <Table
                 caption={t('Students with recorded absence', 'طلاب لديهم غياب مسجّل')}
@@ -277,19 +376,13 @@ export default function OperationalAnalytics() {
                   <tr key={student.id}>
                     <td><a className="text-link" href={link(student)}>{pick(student.name)}</a></td>
                     <td data-sort-value={absent}>{absent}</td>
-                    <td data-sort-value={rate ?? -1}>{rate}%</td>
+                    <td data-sort-value={rate ?? -1}>{rate === null ? '—' : `${rate}%`}</td>
                   </tr>
                 ))}
               </Table>
             ) : (
-              <p>{t('No recorded absences in this period.', 'لا يوجد غياب مسجّل خلال الفترة دي.')}</p>
+              <p>{t('No recorded absences in this period.', 'لا يوجد غياب مسجّل خلال هذه الفترة.')}</p>
             )}
-          </section>
-
-          {/* Learning evidence card */}
-          <section className="panel feature-card">
-            <h2>{t('Learning evidence', 'تقييم المستوى الدراسي')}</h2>
-            <p>{t('No approved student-linked assessment results are connected yet. Learning levels and syllabus coverage are unavailable.', 'لا توجد نتائج اختبارات معتمدة مرتبطة بالطلاب حاليًا. تقييم المستوى وتغطية المنهج غير متاحين.')}</p>
           </section>
         </>
       )}

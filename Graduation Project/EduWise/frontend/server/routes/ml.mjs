@@ -50,8 +50,8 @@ const routes = {
 export async function handle({ request, response, route, user, workspace, readBody, send }) {
   const action = routes[route];
   if (!action) return false;
-  requireRule(can(user.role, 'analytics'), 'FORBIDDEN');
-  if (action === 'revenue') requireRule(can(user.role, 'payments'), 'FORBIDDEN');
+  requireRule(can(user.role, 'analytics', user), 'FORBIDDEN');
+  if (action === 'revenue') requireRule(can(user.role, 'payments', user), 'FORBIDDEN');
   const input = await readBody(request);
   requireRule(['examples', 'workspace'].includes(input.source));
   const data = input.source === 'workspace' ? (await workspace.read(user)).data : null;

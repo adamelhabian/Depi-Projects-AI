@@ -134,9 +134,9 @@ function serverPayload(input) {
 
 export function applyContent(current, command, input, context) {
   const permission = command.startsWith('automation.') ? 'automation.write' : 'content.write';
-  requireRule(can(context.role, permission), 'FORBIDDEN');
+  requireRule(can(context.role, permission, context.actorOverride), 'FORBIDDEN');
   const s = structuredClone(current), { id, now, role } = context;
-  const actor = resolveActor(s, role, context.actorId);
+  const actor = resolveActor(s, role, context.actorId, context.actorOverride);
   const draft = () => { const d = s.drafts.find(x => x.id === input.draftId); requireRule(d, 'NOT_FOUND'); requireRule(role === 'admin' || d.createdBy === actor.id, 'FORBIDDEN'); return d; };
   const ragJob = (...statuses) => {
     const j = s.jobs.find(x => x.id === input.jobId && x.source === 'rag');

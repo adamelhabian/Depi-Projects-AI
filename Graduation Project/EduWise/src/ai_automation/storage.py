@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,9 +28,18 @@ CREATE TABLE IF NOT EXISTS automation_homework (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     student_id TEXT
 );
+CREATE TABLE IF NOT EXISTS telegram_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL,
+    phone_normalized TEXT,
+    student_code TEXT,
+    telegram_username TEXT,
+    display_name TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 # PRAGMA user_version of a database whose migrations have all been applied.
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 
 class AutomationConflict(ValueError):
@@ -63,6 +73,16 @@ def _migrate(db: sqlite3.Connection) -> None:
                 "CREATE INDEX IF NOT EXISTS automation_homework_by_student ON automation_homework (student_id)"
             )
             db.execute("PRAGMA user_version = 1")
+        if db.execute("PRAGMA user_version").fetchone()[0] < 2:
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS telegram_links_phone_uq "
+                "ON telegram_links (phone_normalized) WHERE phone_normalized IS NOT NULL"
+            )
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS telegram_links_code_uq "
+                "ON telegram_links (student_code) WHERE student_code IS NOT NULL"
+            )
+            db.execute("PRAGMA user_version = 2")
         db.commit()
     except BaseException:
         db.rollback()
@@ -124,7 +144,83 @@ def claim_alert(event_id: str, guardian_chat_id: str | None) -> dict | None:
             "UPDATE automation_alerts SET status = 'sending', updated_at = CURRENT_TIMESTAMP WHERE event_id = ?",
             (event_id,),
         )
-        return payload
+        return {key: value for key, value in payload.items() if not key.startswith("_")}
+
+
+def normalize_phone(raw: str | None) -> str | None:
+    """Normalize local/international phone numbers to digits-only E.164 (Egypt 01x -> 201x)."""
+    if not raw or not isinstance(raw, str):
+        return None
+    stripped = raw.strip()
+    digits = re.sub(r"\D+", "", stripped)
+    if stripped.startswith("00") and len(digits) > 10:
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("01"):
+        digits = f"2{digits}"
+    elif len(digits) == 12 and digits.startswith("2001"):
+        digits = f"20{digits[3:]}"
+    return digits if 7 <= len(digits) <= 15 else None
+
+
+def upsert_telegram_link(
+    chat_id: str,
+    *,
+    phone_number: str | None = None,
+    student_code: str | None = None,
+    telegram_username: str | None = None,
+    display_name: str | None = None,
+) -> dict[str, str | None]:
+    """Bind a Telegram chat ID to a normalized phone number and/or student code."""
+    phone_norm = normalize_phone(phone_number)
+    code_norm = student_code.strip().upper() if isinstance(student_code, str) and student_code.strip() else None
+    if not phone_norm and not code_norm:
+        raise ValueError("Provide a valid phone number or student code")
+
+    with _connection() as db:
+        if phone_norm:
+            db.execute("DELETE FROM telegram_links WHERE phone_normalized = ?", (phone_norm,))
+            db.execute(
+                "INSERT INTO telegram_links (chat_id, phone_normalized, student_code, telegram_username, display_name) "
+                "VALUES (?, ?, NULL, ?, ?)",
+                (chat_id, phone_norm, telegram_username, display_name),
+            )
+        if code_norm:
+            db.execute("DELETE FROM telegram_links WHERE student_code = ?", (code_norm,))
+            db.execute(
+                "INSERT INTO telegram_links (chat_id, phone_normalized, student_code, telegram_username, display_name) "
+                "VALUES (?, NULL, ?, ?, ?)",
+                (chat_id, code_norm, telegram_username, display_name),
+            )
+    return {"chat_id": chat_id, "phone_normalized": phone_norm, "student_code": code_norm}
+
+
+def resolve_telegram_chat_id(
+    *,
+    student_code: str | None = None,
+    guardian_phone: str | None = None,
+    student_phone: str | None = None,
+) -> str | None:
+    """Resolve a linked Telegram chat_id by guardian phone, student phone, or student code."""
+    phone_candidates = [p for p in (normalize_phone(guardian_phone), normalize_phone(student_phone)) if p]
+    code_norm = student_code.strip().upper() if isinstance(student_code, str) and student_code.strip() else None
+    if not phone_candidates and not code_norm:
+        return None
+    with _connection() as db:
+        for phone in phone_candidates:
+            row = db.execute(
+                "SELECT chat_id FROM telegram_links WHERE phone_normalized = ?",
+                (phone,),
+            ).fetchone()
+            if row:
+                return row["chat_id"]
+        if code_norm:
+            row = db.execute(
+                "SELECT chat_id FROM telegram_links WHERE student_code = ?",
+                (code_norm,),
+            ).fetchone()
+            if row:
+                return row["chat_id"]
+    return None
 
 
 def finish_alert(event_id: str, student_id: str, status: str, message_id: int | None) -> None:

@@ -409,7 +409,7 @@ def test_homework_saved_before_the_listing_upgrade_is_backfilled(client):
     assert submission_ids(list_homework(client, "EG-800")) == ["telegram:222:15", "telegram:222:9"]
     upgraded = sqlite3.connect(os.environ["EDUWISE_AUTOMATION_DB"])
     try:
-        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == 2
         indexes = [row[1] for row in upgraded.execute("PRAGMA index_list(automation_homework)")]
         assert "automation_homework_by_student" in indexes
     finally:
@@ -435,3 +435,66 @@ def test_load_automation_config_supports_inline_json_env(monkeypatch, tmp_path):
     )
     loaded = load_automation_config()
     assert loaded.students["EF-1001"].guardian_chat_id == "884290887"
+
+
+def test_dynamic_student_alert_resolves_linked_phone_and_code(client):
+    # Linking requires workflow callback token
+    assert client.post("/api/v1/telegram/link", json={"telegram_chat_id": "777", "phone_number": "201012345678"}).status_code == 401
+
+    # Link Egyptian Telegram contact (201012345678)
+    linked = client.post(
+        "/api/v1/telegram/link",
+        headers=WORKFLOW,
+        json={"telegram_chat_id": "777888999", "phone_number": "201012345678"},
+    )
+    assert linked.status_code == 200
+    assert linked.json()["phone_normalized"] == "201012345678"
+
+    # A brand new student not in static config matches local Egyptian 01012345678
+    with patch("requests.post", return_value=webhook_response("evt-new-phone")) as dispatch:
+        resp = client.post(
+            f"{ALERTS}/trigger-risk-eval",
+            headers={**OPERATOR, "Idempotency-Key": "evt-new-phone"},
+            json={
+                "student_id": "EF-2002",
+                "student_name": "مريم طارق",
+                "guardian_name": "أ. طارق",
+                "guardian_phone": "01012345678",
+                "missed_sessions_count": 4,
+            },
+        )
+    assert resp.status_code == 200
+    assert resp.json()["dispatch_result"] == {"status": "accepted", "event_id": "evt-new-phone"}
+    dispatch.assert_called_once()
+
+    claimed = client.post(f"{ALERTS}/claim", headers=WORKFLOW, json={"event_id": "evt-new-phone"}).json()
+    assert claimed["send"] is True
+    assert claimed["telegram_chat_id"] == "777888999"
+    assert "مريم طارق" in claimed["message"]
+    assert "أ. طارق" in claimed["message"]
+    assert "غياب 4 حصص" in claimed["message"]
+    assert "_guardian_phone" not in claimed
+
+    # Also test deep-link by student_code without a phone number
+    code_link = client.post(
+        "/api/v1/telegram/link",
+        headers=WORKFLOW,
+        json={"telegram_chat_id": "555444", "student_code": "ef-3003"},
+    )
+    assert code_link.status_code == 200
+    assert code_link.json()["student_code"] == "EF-3003"
+
+    with patch("requests.post", return_value=webhook_response("evt-new-code")):
+        resp2 = client.post(
+            f"{ALERTS}/trigger-risk-eval",
+            headers={**OPERATOR, "Idempotency-Key": "evt-new-code"},
+            json={
+                "student_id": "EF-3003",
+                "student_name": "علي حسن",
+                "missed_sessions_count": 3,
+            },
+        )
+    assert resp2.json()["dispatch_result"]["status"] == "accepted"
+    claimed2 = client.post(f"{ALERTS}/claim", headers=WORKFLOW, json={"event_id": "evt-new-code"}).json()
+    assert claimed2["telegram_chat_id"] == "555444"
+    assert "علي حسن" in claimed2["message"]

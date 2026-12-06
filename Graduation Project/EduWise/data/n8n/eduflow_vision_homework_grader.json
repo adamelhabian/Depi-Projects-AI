@@ -251,6 +251,60 @@
         ],
         [
           {
+            "node": "Link Telegram Contact?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link Telegram Contact?": {
+      "main": [
+        [
+          {
+            "node": "Link Student Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Request Phone Button?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link Student Telegram": {
+      "main": [
+        [
+          {
+            "node": "Send Student Telegram Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Demo Error Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Phone Button?": {
+      "main": [
+        [
+          {
+            "node": "Send Contact Share Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Send Student Telegram Feedback",
             "type": "main",
             "index": 0
@@ -438,7 +492,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const message = $input.first().json.message;\nif (!message || message.chat?.type !== 'private' || message.from?.is_bot ||\n    !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0 || message.chat.id !== message.from?.id) return [];\n\nconst chat_id = String(message.chat.id);\nconst reply = (text) => [{ json: { route: 'reply', chat_id, text } }];\nconst rawText = (message.text ?? '').trim();\nconst cleanCmd = rawText.replace(/@\\w+/g, '').trim();\n\n// 1. Parent Alert Scenarios\n// Matches: /parent, /parent_risk, /parent risk, /parent_absence, /parent absence, /parent_ok, /parent ok, /risk, /absence, /ok (with optional @botname)\nconst parentMatch = cleanCmd.match(/^(?:\\/)?(?:parent(?:[_ -]+(risk|absence|ok))?|(risk|absence|ok))$/i);\nif (parentMatch) {\n  const param = (parentMatch[1] ?? parentMatch[2])?.toLowerCase();\n  const scenario = param === 'risk' ? 'risk' : param === 'ok' ? 'ok' : 'absence';\n  return [{ json: { route: 'parent', chat_id, scenario } }];\n}\n\n// 2. Photos or documents (Homework grading)\nconst photos = Array.isArray(message.photo) ? message.photo : [];\nconst maxBytes = 10 * 1024 * 1024;\nconst acceptable = file => typeof file?.file_id === 'string' && (file.file_size === undefined || file.file_size <= maxBytes);\n\nif (message.media_group_id) return message.caption ? reply('💡 يُرجى إرسال صورة واحدة فقط للواجب في كل رسالة.') : [];\n\nlet image = photos.filter(acceptable).sort((a, b) => b.width * b.height - a.width * a.height)[0];\nif (!image && ['image/jpeg', 'image/png', 'image/webp'].includes(message.document?.mime_type) && acceptable(message.document)) {\n  image = message.document;\n}\n\nif (image) {\n  const codes = (message.caption ?? '').match(/#[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+/gi) ?? [];\n  if (codes.length > 1 || (codes[0] && codes[0].toUpperCase() !== '#HW-01')) {\n    return reply('الكود المتاح لورقة المثال هو #HW-01. لأي ورقة تانية ابعت الصورة من غير كود.');\n  }\n  return [{ json: { route: 'homework', chat_id, file_id: image.file_id, assignment_code: codes.length ? 'HW-01' : 'PRACTICE' } }];\n}\n\n// 3. Welcome & Help Menu (3 Core Capabilities)\nconst welcome = [\n  '🎓 مرحباً بك في منظومة EduWise الذكية!',\n  '═════════════════════════',\n  '📌 الخدمات والقدرات المتاحة:',\n  '',\n  '📷 1. تصحيح الواجبات والاختبارات (Vision AI):',\n  'أرسل صورة الواجب أو الاختبار مباشرة وسيتم تصحيحها وحساب الدرجات مع خطوات الحل والملاحظات.',\n  '',\n  '🔔 2. تجربة تنبيهات أولياء الأمور (Smart Parental Alert):',\n  '• لتجربة تنبيه الخطر الأكاديمي: /parent_risk',\n  '• لتجربة تنبيه الغياب المتكرر: /parent_absence',\n  '• لتجربة حالة الطالب المستقر: /parent_ok',\n  '',\n  '💬 3. المساعد الذكي للاستفسارات (24/7 Center Assistant):',\n  'اسأل عن مواعيد الحصص، المقرات، الأسعار، أو التعويض وسيتم الرد عليك فوراً!',\n  '',\n  '💡 اضغط على أي أمر أو اسأل سؤالك مباشرة وسيتولى المساعد الذكي إجابتك!'\n].join('\\n');\n\nconst isMenuCommand = /^(?:\\/)?(?:start|help)$/i.test(cleanCmd);\nif (isMenuCommand || !rawText) {\n  return reply(welcome);\n}\n\nfunction localAnswer(query) {\n  const knowledge = {\n    schedules: [\n      '📅 <b>مواعيد الحصص والمجموعات (EduWise Center):</b>',\n      '═════════════════════════',\n      '• <b>الصف الأول الثانوي:</b> الأحد والأربعاء (4:00 - 6:00 م) أو الجمعة (9:00 - 11:00 ص).',\n      '• <b>الصف الثاني الثانوي:</b> الأحد والأربعاء (6:00 - 8:00 م) أو الجمعة (11:30 ص - 1:30 م).',\n      '• <b>الصف الثالث الثانوي (الثانوية العامة):</b> الجمعة (2:00 - 5:00 م) والأحد (6:00 - 9:00 م).',\n      '',\n      '💡 <i>كلاسات الجمعة والأحد مخصصة للمجموعات المكثفة بمرونة لطلاب كافة المحافظات.</i>'\n    ].join('\\n'),\n\n    locations: [\n      '📍 <b>مقرات وفروع سنتر EduWise:</b>',\n      '═════════════════════════',\n      '🏢 <b>المقر الرئيسي (مدينة نصر):</b>',\n      'شارع عباس العقاد، بجوار الجامعة العمالية، الدور الثالث.',\n      '📞 هاتف: 01012345678 / 0224012345',\n      '',\n      '🏢 <b>فرع الدقي:</b>',\n      'شارع التحرير، أمام محطة مترو الدقي، برج الأطباء، الدور الثاني.',\n      '📞 هاتف: 01198765432 / 0233312345',\n      '',\n      '⏰ مواعيد العمل: يومياً من 9:00 ص حتى 9:00 م (الجمعة من 8:00 ص).'\n    ].join('\\n'),\n\n    fees: [\n      '💳 <b>قائمة الأسعار والاشتراكات والملازم:</b>',\n      '═════════════════════════',\n      '• <b>الحصة المنفصلة:</b> 80 جنيه (أولى وتانية ثانوي) | 120 جنيه (ثانوية عامة).',\n      '• <b>الاشتراك الشهري (8 حصص):</b> 550 جنيه (أولى وتانية ثانوي) | 850 جنيه (ثانوية عامة) شامل الاختبارات.',\n      '• <b>الملازم والكتب (Booklets):</b> ملزمة الشرح والتمارين 60 جنيه للملزمة، ومذكرات المراجعة 80 جنيه.',\n      '',\n      '🎁 <i>ملخصات المراجعة النهائية مجانية مع الاشتراك الشهري.</i>'\n    ].join('\\n'),\n\n    makeup: [\n      '🔄 <b>سياسة الغياب وحصص التعويض (Makeup Sessions):</b>',\n      '═════════════════════════',\n      '• <b>الغياب بعذر:</b> إخطار السنتر قبل الحصة بـ 24 ساعة؛ يُتاح تسجيل الحصة أونلاين أو حضور حصة التعويض مجاناً.',\n      '• <b>الغياب بدون عذر:</b> يُرسل إشعار لولي الأمر، وتتاح الحصة التعويضية بنصف رسوم الحصة.',\n      '• <b>مواعيد حصص التعويض الأسبوعية:</b>',\n      '  - السبت (2:00 - 4:00 عصراً) — فرع مدينة نصر.',\n      '  - الثلاثاء (4:00 - 6:00 مساءً) — فرع الدقي.'\n    ].join('\\n')\n  };\n\n  if (/غياب|غبت|تعويض|عذر|اعوض|أعوض|فاتتني|بديل|makeup|absence/i.test(query)) {\n    return knowledge.makeup;\n  } else if (/سعر|أسعار|اسعار|مصاريف|رسوم|اشتراك|اشتراكات|ملزمة|ملازم|كتاب|كتب|تكلفة|فلوس|بكام|كام|fee|price|booklet/i.test(query)) {\n    return knowledge.fees;\n  } else if (/مقر|مقرات|فرع|فروع|عنوان|عناوين|مكان|أماكن|مدينة نصر|الدقي|ارقام|أرقام|تواصل|تليفون|هاتف|لوكيشن|location|branch|address/i.test(query)) {\n    return knowledge.locations;\n  } else if (/مواعيد|موعد|جدول|حصة|حصص|كلاس|كلاسات|جمعة|احد|أحد|ثانوي|مجموعة|مجموعات|ساعة|وقت|schedule|time/i.test(query)) {\n    return knowledge.schedules;\n  } else {\n    return [\n      '🎓 <b>مرحباً بك في سنتر EduWise التعليمي!</b>',\n      '═════════════════════════',\n      'أنا مساعدك الذكي للإجابة عن كافة استفسارات السنتر.',\n      '',\n      '📌 يمكنك سؤالي عن:',\n      '• <b>مواعيد الحصص:</b> لمراحل أولى وتانية وتالتة ثانوي.',\n      '• <b>عناوين المقرات:</b> في مدينة نصر والدقي وأرقام التواصل.',\n      '• <b>الأسعار والاشتراكات:</b> الشهرية وأسعار الملازم.',\n      '• <b>سياسة الغياب:</b> ومواعيد حصص التعويض الأسبوعية.',\n      '',\n      '💬 <i>اكتب استفسارك وسأجيبك فوراً!</i>'\n    ].join('\\n');\n  }\n}\n\n// Prepare the same local answer for an incomplete response or a provider error.\nreturn [{\n  json: {\n    route: 'inquiry',\n    chat_id,\n    query: rawText,\n    fallback_html: localAnswer(rawText)\n  }\n}];"
+        "jsCode": "const message = $input.first().json.message;\nif (!message || message.chat?.type !== 'private' || message.from?.is_bot ||\n    !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0 || message.chat.id !== message.from?.id) return [];\n\nconst chat_id = String(message.chat.id);\nconst telegram_username = typeof message.from?.username === 'string' && message.from.username.trim()\n  ? message.from.username.trim().slice(0, 64)\n  : undefined;\nconst rawDisplayName = [message.from?.first_name, message.from?.last_name].filter(Boolean).join(' ').trim();\nconst display_name = rawDisplayName ? rawDisplayName.slice(0, 64) : undefined;\nconst reply = (text, reply_mode) => [{ json: reply_mode ? { route: 'reply', reply_mode, chat_id, text } : { route: 'reply', chat_id, text } }];\nconst rawText = (message.text ?? '').trim();\nconst cleanCmd = rawText.replace(/@\\w+/g, '').trim();\n\n// 0. Contact card share (phone number binding)\nif (message.contact?.phone_number) {\n  if (message.contact.user_id && message.contact.user_id !== message.from.id) {\n    return reply('💡 يُرجى مشاركة رقم هاتف حسابك الشخصي عبر زر <b>📱 مشاركة رقم الهاتف لتفعيل التنبيهات</b> أو إرسال <code>/link 010xxxxxxxx</code>.', 'contact');\n  }\n  const phone_number = String(message.contact.phone_number).trim().slice(0, 32);\n  if (phone_number.length >= 5) {\n    return [{ json: { route: 'link', chat_id, phone_number, telegram_username, display_name } }];\n  }\n}\n\n// 0b. Deep-link /start <STUDENT_CODE> or /link <PHONE_OR_CODE>\nconst startCodeMatch = cleanCmd.match(/^\\/start\\s+([A-Za-z0-9][A-Za-z0-9_.:-]{0,79})$/i);\nif (startCodeMatch) {\n  return [{ json: { route: 'link', chat_id, student_code: startCodeMatch[1], telegram_username, display_name } }];\n}\n\nconst linkMatch = cleanCmd.match(/^\\/link(?:\\s+(.+))?$/i);\nif (linkMatch) {\n  const arg = (linkMatch[1] ?? '').trim();\n  if (!arg) {\n    return reply(\n      '📱 لربط حسابك بتيليجرام لاستلام تنبيهات الغياب:\\n• اضغط زر <b>📱 مشاركة رقم الهاتف لتفعيل التنبيهات</b> بالأسفل\\n• أو أرسل رقمك: <code>/link 01012345678</code>\\n• أو أرسل كود الطالب: <code>/link EF-1001</code>',\n      'contact'\n    );\n  }\n  const digitCount = (arg.match(/\\d/g) || []).length;\n  if (/^[\\d+\\s().-]{5,32}$/.test(arg) && digitCount >= 7) {\n    return [{ json: { route: 'link', chat_id, phone_number: arg, telegram_username, display_name } }];\n  }\n  if (/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(arg)) {\n    return [{ json: { route: 'link', chat_id, student_code: arg, telegram_username, display_name } }];\n  }\n  return reply('💡 صيغة الربط غير صحيحة. أرسل رقم هاتف مثل <code>/link 01012345678</code> أو كود الطالب مثل <code>/link EF-1001</code>.', 'contact');\n}\n\n// 1. Parent Alert Scenarios\n// Matches: /parent, /parent_risk, /parent risk, /parent_absence, /parent absence, /parent_ok, /parent ok, /risk, /absence, /ok (with optional @botname)\nconst parentMatch = cleanCmd.match(/^(?:\\/)?(?:parent(?:[_ -]+(risk|absence|ok))?|(risk|absence|ok))$/i);\nif (parentMatch) {\n  const param = (parentMatch[1] ?? parentMatch[2])?.toLowerCase();\n  const scenario = param === 'risk' ? 'risk' : param === 'ok' ? 'ok' : 'absence';\n  return [{ json: { route: 'parent', chat_id, scenario } }];\n}\n\n// 2. Photos or documents (Homework grading)\nconst photos = Array.isArray(message.photo) ? message.photo : [];\nconst maxBytes = 10 * 1024 * 1024;\nconst acceptable = file => typeof file?.file_id === 'string' && (file.file_size === undefined || file.file_size <= maxBytes);\n\nif (message.media_group_id) return message.caption ? reply('💡 يُرجى إرسال صورة واحدة فقط للواجب في كل رسالة.') : [];\n\nlet image = photos.filter(acceptable).sort((a, b) => b.width * b.height - a.width * a.height)[0];\nif (!image && ['image/jpeg', 'image/png', 'image/webp'].includes(message.document?.mime_type) && acceptable(message.document)) {\n  image = message.document;\n}\n\nif (image) {\n  const codes = (message.caption ?? '').match(/#[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+/gi) ?? [];\n  if (codes.length > 1 || (codes[0] && codes[0].toUpperCase() !== '#HW-01')) {\n    return reply('الكود المتاح لورقة المثال هو #HW-01. لأي ورقة تانية ابعت الصورة من غير كود.');\n  }\n  return [{ json: { route: 'homework', chat_id, file_id: image.file_id, assignment_code: codes.length ? 'HW-01' : 'PRACTICE' } }];\n}\n\n// 3. Welcome & Help Menu\nconst welcome = [\n  '🎓 مرحباً بك في منظومة EduWise الذكية!',\n  '═════════════════════════',\n  '📌 الخدمات والقدرات المتاحة:',\n  '',\n  '📷 1. تصحيح الواجبات والاختبارات (Vision AI):',\n  'أرسل صورة الواجب أو الاختبار مباشرة وسيتم تصحيحها وحساب الدرجات مع خطوات الحل والملاحظات.',\n  '',\n  '🔔 2. تجربة تنبيهات أولياء الأمور (Smart Parental Alert):',\n  '• لتجربة تنبيه الخطر الأكاديمي: /parent_risk',\n  '• لتجربة تنبيه الغياب المتكرر: /parent_absence',\n  '• لتجربة حالة الطالب المستقر: /parent_ok',\n  '',\n  '💬 3. المساعد الذكي للاستفسارات (24/7 Center Assistant):',\n  'اسأل عن مواعيد الحصص، المقرات، الأسعار، أو التعويض وسيتم الرد عليك فوراً!',\n  '',\n  '📱 4. ربط رقم الهاتف لتنبيهات الغياب:',\n  'اضغط زر \"📱 مشاركة رقم الهاتف لتفعيل التنبيهات\" بالأسفل أو أرسل /link 01012345678 لربط رقمك بكشوف الغياب.',\n  '',\n  '💡 اضغط على أي أمر أو اسأل سؤالك مباشرة وسيتولى المساعد الذكي إجابتك!'\n].join('\\n');\n\nconst isMenuCommand = /^(?:\\/)?(?:start|help)$/i.test(cleanCmd);\nif (isMenuCommand || !rawText) {\n  return reply(welcome, 'contact');\n}\n\nfunction localAnswer(query) {\n  const knowledge = {\n    schedules: [\n      '📅 <b>مواعيد الحصص والمجموعات (EduWise Center):</b>',\n      '═════════════════════════',\n      '• <b>الصف الأول الثانوي:</b> الأحد والأربعاء (4:00 - 6:00 م) أو الجمعة (9:00 - 11:00 ص).',\n      '• <b>الصف الثاني الثانوي:</b> الأحد والأربعاء (6:00 - 8:00 م) أو الجمعة (11:30 ص - 1:30 م).',\n      '• <b>الصف الثالث الثانوي (الثانوية العامة):</b> الجمعة (2:00 - 5:00 م) والأحد (6:00 - 9:00 م).',\n      '',\n      '💡 <i>كلاسات الجمعة والأحد مخصصة للمجموعات المكثفة بمرونة لطلاب كافة المحافظات.</i>'\n    ].join('\\n'),\n\n    locations: [\n      '📍 <b>مقرات وفروع سنتر EduWise:</b>',\n      '═════════════════════════',\n      '🏢 <b>المقر الرئيسي (مدينة نصر):</b>',\n      'شارع عباس العقاد، بجوار الجامعة العمالية، الدور الثالث.',\n      '📞 هاتف: 01012345678 / 0224012345',\n      '',\n      '🏢 <b>فرع الدقي:</b>',\n      'شارع التحرير، أمام محطة مترو الدقي، برج الأطباء، الدور الثاني.',\n      '📞 هاتف: 01198765432 / 0233312345',\n      '',\n      '⏰ مواعيد العمل: يومياً من 9:00 ص حتى 9:00 م (الجمعة من 8:00 ص).'\n    ].join('\\n'),\n\n    fees: [\n      '💳 <b>قائمة الأسعار والاشتراكات والملازم:</b>',\n      '═════════════════════════',\n      '• <b>الحصة المنفصلة:</b> 80 جنيه (أولى وتانية ثانوي) | 120 جنيه (ثانوية عامة).',\n      '• <b>الاشتراك الشهري (8 حصص):</b> 550 جنيه (أولى وتانية ثانوي) | 850 جنيه (ثانوية عامة) شامل الاختبارات.',\n      '• <b>الملازم والكتب (Booklets):</b> ملزمة الشرح والتمارين 60 جنيه للملزمة، ومذكرات المراجعة 80 جنيه.',\n      '',\n      '🎁 <i>ملخصات المراجعة النهائية مجانية مع الاشتراك الشهري.</i>'\n    ].join('\\n'),\n\n    makeup: [\n      '🔄 <b>سياسة الغياب وحصص التعويض (Makeup Sessions):</b>',\n      '═════════════════════════',\n      '• <b>الغياب بعذر:</b> إخطار السنتر قبل الحصة بـ 24 ساعة؛ يُتاح تسجيل الحصة أونلاين أو حضور حصة التعويض مجاناً.',\n      '• <b>الغياب بدون عذر:</b> يُرسل إشعار لولي الأمر، وتتاح الحصة التعويضية بنصف رسوم الحصة.',\n      '• <b>مواعيد حصص التعويض الأسبوعية:</b>',\n      '  - السبت (2:00 - 4:00 عصراً) — فرع مدينة نصر.',\n      '  - الثلاثاء (4:00 - 6:00 مساءً) — فرع الدقي.'\n    ].join('\\n')\n  };\n\n  if (/غياب|غبت|تعويض|عذر|اعوض|أعوض|فاتتني|بديل|makeup|absence/i.test(query)) {\n    return knowledge.makeup;\n  } else if (/سعر|أسعار|اسعار|مصاريف|رسوم|اشتراك|اشتراكات|ملزمة|ملازم|كتاب|كتب|تكلفة|فلوس|بكام|كام|fee|price|booklet/i.test(query)) {\n    return knowledge.fees;\n  } else if (/مقر|مقرات|فرع|فروع|عنوان|عناوين|مكان|أماكن|مدينة نصر|الدقي|ارقام|أرقام|تواصل|تليفون|هاتف|لوكيشن|location|branch|address/i.test(query)) {\n    return knowledge.locations;\n  } else if (/مواعيد|موعد|جدول|حصة|حصص|كلاس|كلاسات|جمعة|احد|أحد|ثانوي|مجموعة|مجموعات|ساعة|وقت|schedule|time/i.test(query)) {\n    return knowledge.schedules;\n  } else {\n    return [\n      '🎓 <b>مرحباً بك في سنتر EduWise التعليمي!</b>',\n      '═════════════════════════',\n      'أنا مساعدك الذكي للإجابة عن كافة استفسارات السنتر.',\n      '',\n      '📌 يمكنك سؤالي عن:',\n      '• <b>مواعيد الحصص:</b> لمراحل أولى وتانية وتالتة ثانوي.',\n      '• <b>عناوين المقرات:</b> في مدينة نصر والدقي وأرقام التواصل.',\n      '• <b>الأسعار والاشتراكات:</b> الشهرية وأسعار الملازم.',\n      '• <b>سياسة الغياب:</b> ومواعيد حصص التعويض الأسبوعية.',\n      '',\n      '💬 <i>اكتب استفسارك وسأجيبك فوراً!</i>'\n    ].join('\\n');\n  }\n}\n\n// Prepare the same local answer for an incomplete response or a provider error.\nreturn [{\n  json: {\n    route: 'inquiry',\n    chat_id,\n    query: rawText,\n    fallback_html: localAnswer(rawText)\n  }\n}];"
       },
       "id": "b2bfc73b-ab41-4699-8d5b-1f6d4cf4ea8a",
       "name": "Route Private Telegram Message",
@@ -634,7 +688,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const input = $('Route Private Telegram Message').first().json;\nif (input.route === 'inquiry' && input.fallback_html) {\n  return [{json: {status: 'answered', source: 'local', route: 'inquiry', chat_id: input.chat_id, text: input.fallback_html}}];\n}\nconst text = input.route === 'parent'\n  ? '⚠️ عذراً، تعذّر تشغيل مثال تنبيه ولي الأمر حالياً. يُرجى إعادة المحاولة عبر أمر /parent.'\n  : input.route === 'inquiry'\n    ? '⚠️ عذراً، تعذّر معالجة الاستفسار حالياً.\\n\\n💡 يُرجى إعادة المحاولة أو التواصل مع إدارة السنتر هاتفياً:\\n📞 مدينة نصر: 01012345678\\n📞 الدقي: 01198765432'\n    : '⚠️ تعذّر تصحيح صورة الواجب حالياً.\\n\\n💡 يُرجى التأكد من إرسال صورة واضحة ومضاءة جيداً للورقة، أو إرسال /help للاطلاع على التعليمات.';\nreturn [{ json: { chat_id: input.chat_id, text } }];"
+        "jsCode": "const input = $('Route Private Telegram Message').first().json;\nif (input.route === 'inquiry' && input.fallback_html) {\n  return [{json: {status: 'answered', source: 'local', route: 'inquiry', chat_id: input.chat_id, text: input.fallback_html}}];\n}\nconst text = input.route === 'parent'\n  ? '⚠️ عذراً، تعذّر تشغيل مثال تنبيه ولي الأمر حالياً. يُرجى إعادة المحاولة عبر أمر /parent.'\n  : input.route === 'link'\n    ? '⚠️ عذراً، تعذّر ربط حساب تيليجرام الآن. أرسل رقم هاتفك بصيغة <code>/link 01012345678</code> أو كود الطالب مثل <code>/link EF-1001</code>.'\n    : input.route === 'inquiry'\n      ? '⚠️ عذراً، تعذّر معالجة الاستفسار حالياً.\\n\\n💡 يُرجى إعادة المحاولة أو التواصل مع إدارة السنتر هاتفياً:\\n📞 مدينة نصر: 01012345678\\n📞 الدقي: 01198765432'\n      : '⚠️ تعذّر تصحيح صورة الواجب حالياً.\\n\\n💡 يُرجى التأكد من إرسال صورة واضحة ومضاءة جيداً للورقة، أو إرسال /help للاطلاع على التعليمات.';\nreturn [{ json: { chat_id: input.chat_id, text } }];"
       },
       "id": "23245d8d-9f4e-4e76-ac67-8a8b7721aa56",
       "name": "Build Demo Error Reply",
@@ -703,6 +757,149 @@
         1264,
         816
       ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "dd123456-4234-4234-b234-000000000310",
+              "leftValue": "={{ $json.route }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "link"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1c2d3e4-5f6a-4789-9abc-100000000310",
+      "name": "Link Telegram Contact?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1504,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://eduwise-api-production.up.railway.app/api/v1/telegram/link",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ telegram_chat_id: $json.chat_id, phone_number: $json.phone_number || undefined, student_code: $json.student_code || undefined, telegram_username: $json.telegram_username || undefined, display_name: $json.display_name || undefined }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "b1c2d3e4-5f6a-4789-9abc-100000000311",
+      "name": "Link Student Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1808,
+        880
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "zPnVksEoXQdfRLN0",
+          "name": "EduWise Automation Callback"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "dd123456-4234-4234-b234-000000000312",
+              "leftValue": "={{ $json.reply_mode || '' }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "contact"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1c2d3e4-5f6a-4789-9abc-100000000312",
+      "name": "Request Phone Button?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1808,
+        1088
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id || $('Route Private Telegram Message').first().json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "replyKeyboard",
+        "replyKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📱 مشاركة رقم الهاتف لتفعيل التنبيهات",
+                    "additionalFields": {
+                      "request_contact": true
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyKeyboardOptions": {
+          "resize_keyboard": true,
+          "one_time_keyboard": true
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "b1c2d3e4-5f6a-4789-9abc-100000000313",
+      "name": "Send Contact Share Menu",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2096,
+        1040
+      ],
+      "webhookId": "2d7b9e6c-4a3f-4b8e-91c2-8a0000000313",
+      "credentials": {
+        "telegramApi": {
+          "id": "J2Z5z5lY8QyDMO9p",
+          "name": "Telegram account"
+        }
+      }
     },
     {
       "parameters": {

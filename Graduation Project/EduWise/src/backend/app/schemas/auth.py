@@ -19,6 +19,8 @@ class UserResponse(BaseModel):
     email: EmailStr
     role: str
     is_active: bool
+    specialization: str | None = None
+    permissions: dict[str, bool] | None = None
 
 
 class SecretaryCreate(BaseModel):
@@ -34,3 +36,4 @@ class SecretaryResponse(BaseModel):
     role: str
     teacher_id: UUID
     is_active: bool
+    permissions: dict[str, bool] = Field(default_factory=dict)

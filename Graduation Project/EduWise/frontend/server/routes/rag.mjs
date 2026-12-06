@@ -479,7 +479,7 @@ export function createRagRoutes({ callAi = defaultCallAi, blob = vercelBlob, env
     const jobId = request.method === 'GET' ? jobIdFrom(url) : undefined;
     const known = ['GET /api/rag/config', 'POST /api/rag/upload-token', 'POST /api/rag/materials', 'POST /api/rag/exams'].includes(name);
     if (!known && !jobId) return false;
-    requireRule(can(user.role, 'content.write'), 'FORBIDDEN');
+    requireRule(can(user.role, 'content.write', user), 'FORBIDDEN');
     if (name === 'GET /api/rag/config') config(ctx);
     else if (name === 'POST /api/rag/upload-token') await uploadToken(ctx);
     else if (name === 'POST /api/rag/materials') await saveMaterial(ctx);

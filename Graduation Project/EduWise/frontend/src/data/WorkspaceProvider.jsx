@@ -82,18 +82,27 @@ export function WorkspaceProvider({ children, isDemo }) {
     identityRef.current = value;
     setRoleState(value);
   };
-  async function login(email, password) {
-    if (authLock.current) return;
+  async function runAuth(action) {
+    if (authLock.current) return false;
     authLock.current = true;
     setAuthBusy(true);
     setSessionError(null);
     try {
-      const { user } = await api.login(email, password);
+      const { user } = await action();
       clearWorkspace();
       setAccount(user);
-    } catch (e) { setSessionError(e); }
-    finally { authLock.current = false; setAuthBusy(false); }
+      return true;
+    } catch (e) {
+      setSessionError(e);
+      return false;
+    } finally {
+      authLock.current = false;
+      setAuthBusy(false);
+    }
   }
+  const login = (email, password) => runAuth(() => api.login(email, password));
+  const registerTeacher = payload => runAuth(() => api.registerTeacher(payload));
+  const clearSessionError = () => setSessionError(null);
   async function logout() {
     if (authLock.current) return;
     authLock.current = true;
@@ -105,9 +114,9 @@ export function WorkspaceProvider({ children, isDemo }) {
     } catch (e) { setSessionError(e); }
     finally { authLock.current = false; setAuthBusy(false); }
   }
-  const execute = async (command, input, idempotencyKey) => {
+  const execute = async (command, input, idempotencyKey, expectedRevision = response.data.revision) => {
     try {
-      const result = await service.execute(command, input, { role, actorId, expectedRevision: response.data.revision, idempotencyKey });
+      const result = await service.execute(command, input, { role, actorId, expectedRevision, idempotencyKey });
       if (identityRef.current === identity) await refresh();
       return result;
     } catch (e) {
@@ -115,10 +124,10 @@ export function WorkspaceProvider({ children, isDemo }) {
       throw e;
     }
   };
-  const value = { role, setRole, isDemo, account, checkingSession, sessionError, authBusy, restoreSession, login, logout,
+  const value = { role, setRole, isDemo, account, checkingSession, sessionError, clearSessionError, authBusy, restoreSession, login, registerTeacher, logout,
     lang, setLang, t: (en, ar) => lang === 'ar' ? ar : en, pick: pair => pair?.[lang === 'ar' ? 1 : 0] ?? '',
     data: response?.data, notice: response?.notice, readOnly: response?.readOnly, questionBankCount: response?.questionBankCount ?? 0, loading, error, refresh, execute, service,
-    can: permission => can(role, permission), errorText: e => translateError(e, lang), money: n => formatMoney(n, lang), date: (d, instant) => formatDate(d, lang, instant),
+    can: permission => can(role, permission, isDemo ? null : account), errorText: e => translateError(e, lang), money: n => formatMoney(n, lang), date: (d, instant) => formatDate(d, lang, instant),
     grade: g => formatGrade(g, lang), paymentMethod: m => translatePaymentMethod(m, lang), employee: id => resolveEmployeeDisplay(id, response?.data?.users, lang),
     isValidDateRange, dateRangeError: (from, to) => !isValidDateRange(from, to) ? dateRangeErrorText(lang) : null,
   };

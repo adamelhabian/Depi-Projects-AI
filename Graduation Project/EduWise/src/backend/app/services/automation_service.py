@@ -14,7 +14,8 @@ from src.ai_automation.automation_config import (
 from src.ai_automation.integrations.n8n_client import N8nDispatchError
 from src.ai_automation.storage import (
     AutomationConflict, claim_alert, finish_alert, finish_homework_feedback,
-    get_alert, get_homework, list_student_homework, reserve_alert, save_homework,
+    get_alert, get_homework, list_student_homework, normalize_phone,
+    reserve_alert, resolve_telegram_chat_id, save_homework, upsert_telegram_link,
 )
 from src.ai_automation.workflows.alert_dispatcher import dispatch_student_alert, format_parent_alert
 from src.ai_automation.workflows.homework_grader import (

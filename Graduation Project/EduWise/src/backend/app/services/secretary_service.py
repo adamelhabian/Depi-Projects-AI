@@ -35,6 +35,30 @@ def list_secretaries(db: Session, teacher_id):
     return db.query(Secretary).options(joinedload(Secretary.user)).filter(Secretary.teacher_id == teacher_id).all()
 
 
+def get_secretary(db: Session, teacher_id, secretary_id) -> Secretary:
+    secretary = (
+        db.query(Secretary)
+        .options(joinedload(Secretary.user))
+        .filter(Secretary.id == secretary_id, Secretary.teacher_id == teacher_id)
+        .first()
+    )
+    if not secretary:
+        raise HTTPException(status_code=404, detail="Secretary not found")
+    return secretary
+
+
+def get_secretary_for_user(db: Session, user_id) -> Secretary:
+    secretary = (
+        db.query(Secretary)
+        .options(joinedload(Secretary.user))
+        .filter(Secretary.id == user_id)
+        .first()
+    )
+    if not secretary:
+        raise HTTPException(status_code=404, detail="Secretary profile not found")
+    return secretary
+
+
 def update_secretary_permissions(db: Session, teacher_id, secretary_id, permissions: dict):
     secretary = db.query(Secretary).filter(Secretary.id == secretary_id, Secretary.teacher_id == teacher_id).first()
     if not secretary:

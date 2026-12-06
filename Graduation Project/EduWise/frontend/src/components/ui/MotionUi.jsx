@@ -107,7 +107,7 @@ export function InteractiveItem({ children, className = '', as = 'div', ...props
  */
 export function AnimatedSegmented({ items, selected, onChange, ariaLabel, layoutId = 'segmented-indicator' }) {
   return (
-    <div className="segmented animated-segmented" aria-label={ariaLabel}>
+    <div className="segmented animated-segmented" data-layout={layoutId} aria-label={ariaLabel}>
       {items.map(([key, label]) => {
         const isSelected = selected === key;
         return (

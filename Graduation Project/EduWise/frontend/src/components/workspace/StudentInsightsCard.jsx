@@ -44,10 +44,10 @@ function useModel(call, studentId, actorId, inputs, attempt) {
 
 function Pending({ state, onRetry }) {
   const { t } = useWorkspace();
-  if (state.loading) return <p role="status" style={{ ...muted, display: 'flex', alignItems: 'center', gap: '8px', marginTop: '0.75rem' }}><Loader2 size={16} className="ux-spinner" />{t('Running the model…', 'جارٍ تشغيل النموذج…')}</p>;
+  if (state.loading) return <p role="status" style={{ ...muted, display: 'flex', alignItems: 'center', gap: '8px', marginTop: '0.75rem' }}><Loader2 size={16} className="ux-spinner" />{t('Analyzing student records…', 'جارٍ تحليل سجلات الطالب…')}</p>;
   const message = state.code === 'INSUFFICIENT_DATA'
     ? t('Record attendance for this student first.', 'سجّل حضور الطالب أولاً.')
-    : t('Could not reach the model.', 'تعذر الوصول إلى النموذج.');
+    : t('Could not load student insights right now.', 'تعذر تحميل مؤشرات الطالب حالياً.');
   return <div className={state.code === 'INSUFFICIENT_DATA' ? 'info-note' : 'form-error'} style={{ marginTop: '0.75rem', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
     <span style={{ flex: 1 }}>{message}</span>
     {state.code !== 'INSUFFICIENT_DATA' && <Button variant="ghost" onClick={onRetry}><RefreshCw size={14} />{t('Try again', 'إعادة المحاولة')}</Button>}
@@ -72,13 +72,13 @@ function LiveInsights({ student, summary }) {
   return <section className="panel feature-card student-insights-panel" style={{ marginTop: '1.25rem', borderInlineStart: `4px solid ${dropout ? level.color : 'var(--border-subtle, #e2e8f0)'}` }} aria-busy={dropoutState.loading || segmentState.loading}>
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
       <Users size={20} color="var(--brand-primary, #2563eb)" />
-      <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>{t('Dropout Risk & Learner Profile', 'خطر الانسحاب ونمط الطالب')}</h2>
+      <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>{t('Continuity & Study Profile', 'استمرارية الطالب وأسلوب التعلم')}</h2>
     </div>
-    <p style={muted}>{t('Two more trained models: logistic regression predicts dropping out, k-means groups students with similar records.', 'نموذجان مدرّبان إضافيان: الانحدار اللوجستي يتوقع الانسحاب، وk-means يجمع الطلاب ذوي السجلات المتشابهة.')}</p>
+    <p style={muted}>{t('Tracks attendance continuity and learning patterns from this student’s saved center records.', 'يتابع استمرارية الطالب ونمط تعلمه بناءً على سجلاته الفعلية بالمركز.')}</p>
 
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', marginTop: '1rem' }}>
       <div style={column}>
-        <h3 style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0 }}>{t('Dropout risk', 'خطر الانسحاب')}</h3>
+        <h3 style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0 }}>{t('Continuity outlook', 'مؤشر الاستمرارية')}</h3>
         {!dropout ? <Pending state={dropoutState} onRetry={retry} /> : <>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '0.6rem', flexWrap: 'wrap' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 12px', borderRadius: '9999px', fontSize: '0.85rem', fontWeight: 600, backgroundColor: level.soft, color: level.ink }}>
@@ -102,13 +102,13 @@ function LiveInsights({ student, summary }) {
       </div>
 
       <div style={column}>
-        <h3 style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0 }}>{t('Learner profile', 'نمط الطالب')}</h3>
+        <h3 style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0 }}>{t('Study group', 'نمط التعلم')}</h3>
         {!segment ? <Pending state={segmentState} onRetry={retry} /> : <>
           <div style={{ marginTop: '0.6rem' }}>
             <span style={{ display: 'inline-flex', padding: '4px 12px', borderRadius: '9999px', fontSize: '0.9rem', fontWeight: 600, backgroundColor: tone.soft, color: tone.ink }}>{segment.label[side]}</span>
           </div>
           <p style={{ margin: '0.6rem 0 0', fontSize: '0.875rem' }}>{segment.description[side]}</p>
-          <p style={muted}>{t(`${percent(segment.share)}% of training students share this profile.`, `${percent(segment.share)}% من طلاب التدريب في هذا النمط.`)}</p>
+          <p style={muted}>{t(`${percent(segment.share)}% of similar learners share this profile.`, `${percent(segment.share)}% من الطلاب ذوي السجلات المماثلة يتبعون نفس النمط.`)}</p>
         </>}
       </div>
     </div>

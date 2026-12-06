@@ -137,7 +137,7 @@ export function createRiskRoutes({ callAi = defaultCallAi, env = process.env, ti
   async function handle({ request, response, route, user, workspace, readBody, send }) {
     const action = actions.get(route);
     if (!action) return false;
-    requireRule(can(user.role, 'students'), 'FORBIDDEN');
+    requireRule(can(user.role, 'students', user), 'FORBIDDEN');
     const body = await readBody(request);
     // Only these fields are read: feature values from the browser are never used.
     const { studentId } = body;

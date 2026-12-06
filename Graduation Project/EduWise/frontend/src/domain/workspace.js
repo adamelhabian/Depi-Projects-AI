@@ -4,10 +4,28 @@ export const SCHEMA = 3;
 export const ROLES = ['admin', 'teacher', 'secretary'];
 export const PERMISSIONS = {
   admin: ['overview', 'students', 'attendance', 'payments', 'materials', 'studio', 'automations', 'analytics', 'roster.write', 'attendance.write', 'finance.write', 'content.write', 'automation.write'],
-  teacher: ['overview', 'students', 'attendance', 'materials', 'studio', 'automations', 'analytics', 'attendance.write', 'content.write', 'automation.write'],
+  teacher: ['overview', 'students', 'attendance', 'materials', 'studio', 'automations', 'analytics', 'secretaries', 'attendance.write', 'content.write', 'automation.write'],
   secretary: ['overview', 'students', 'attendance', 'payments', 'roster.write', 'attendance.write', 'finance.write'],
 };
-export const can = (role, permission) => PERMISSIONS[role]?.includes(permission) ?? false;
+const BACKEND_SECRETARY_PERMISSIONS = {
+  overview: () => true,
+  students: p => p.students === true || p.study_groups === true,
+  'roster.write': p => p.students === true || p.study_groups === true,
+  attendance: p => p.attendance === true,
+  'attendance.write': p => p.attendance === true,
+  payments: p => p.payments === true,
+  'finance.write': p => p.payments === true,
+  materials: p => p.homework === true || p.exams === true || p.grades === true,
+  studio: p => p.exams === true || p.homework === true,
+  'content.write': p => p.exams === true || p.homework === true,
+};
+export const can = (role, permission, actor = null) => {
+  if (actor?.authSource === 'backend' && role === 'secretary' && actor.permissions && typeof actor.permissions === 'object') {
+    const check = BACKEND_SECRETARY_PERMISSIONS[permission];
+    return check ? check(actor.permissions) : false;
+  }
+  return PERMISSIONS[role]?.includes(permission) ?? false;
+};
 export class DomainError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
@@ -59,11 +77,11 @@ export function chargeBalance(state, charge) {
   return charge.grossMinor - charge.discountMinor - allocated;
 }
 export const outstanding = (state, studentId) => state.charges.filter(c => !studentId || c.studentId === studentId).reduce((n, c) => n + chargeBalance(state, c), 0);
-export function projectWorkspace(state, role, actorId) {
-  requireRule(can(role, 'overview'), 'FORBIDDEN');
+export function projectWorkspace(state, role, actorId, actorOverride = null) {
+  requireRule(can(role, 'overview', actorOverride), 'FORBIDDEN');
   if (role === 'secretary') return { ...state, materials: [], jobs: [], drafts: [], automationRuns: [], workflows: [], idempotency: {} };
   if (role !== 'teacher') return state;
-  const user = resolveActor(state, role, actorId);
+  const user = resolveActor(state, role, actorId, actorOverride);
   const groups = state.groups.filter(g => user.groupIds.includes(g.id));
   const enrollments = state.enrollments.filter(e => groups.some(g => g.id === e.groupId));
   const studentIds = new Set(enrollments.map(e => e.studentId));
@@ -74,7 +92,13 @@ export function projectWorkspace(state, role, actorId) {
     automationRuns: state.automationRuns.filter(r => r.createdBy === user.id), audit: state.audit.filter(a => a.actorId === user.id), legacy: null, idempotency: {},
   };
 }
-export function resolveActor(state, role, actorId) {
+export function resolveActor(state, role, actorId, actorOverride = null) {
+  if (actorOverride?.authSource === 'backend' && actorOverride.id === actorId && actorOverride.role === role && actorOverride.centerId === state.center.id) {
+    return {
+      ...actorOverride,
+      groupIds: Array.isArray(actorOverride.groupIds) ? actorOverride.groupIds : state.groups.map(g => g.id),
+    };
+  }
   const actor = state.users.find(u => u.role === role && (actorId === undefined || u.id === actorId));
   requireRule(actor?.centerId === state.center.id, 'FORBIDDEN');
   return actor;
@@ -84,9 +108,9 @@ const commands = {
   'session.save': 'attendance.write', 'attendance.record': 'attendance.write', 'charge.create': 'finance.write', 'payment.record': 'finance.write', 'payment.adjust': 'finance.write',
 };
 export function applyOperation(current, command, input, context) {
-  requireRule(can(context.role, commands[command]), 'FORBIDDEN');
+  requireRule(can(context.role, commands[command], context.actorOverride), 'FORBIDDEN');
   const state = structuredClone(current);
-  const actor = resolveActor(state, context.role, context.actorId);
+  const actor = resolveActor(state, context.role, context.actorId, context.actorOverride);
   const id = context.id, now = context.now;
   const student = () => { const s = state.students.find(s => s.id === input.studentId); requireRule(s, 'NOT_FOUND'); return s; };
   const groupAccess = groupId => { const g = state.groups.find(g => g.id === groupId); requireRule(g, 'NOT_FOUND'); requireRule(context.role !== 'teacher' || actor.groupIds.includes(groupId), 'FORBIDDEN'); return g; };
